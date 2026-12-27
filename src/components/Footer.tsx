@@ -198,13 +198,7 @@ export const Footer: React.FC<FooterProps> = ({
         <div className="pt-8 border-t border-gray-900 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-gray-500">
           <p>
             © {new Date().getFullYear()} SUNDARBAN BD. সর্বস্বত্ব সংরক্ষিত। পরিচালিত:{' '}
-            <span
-              onClick={onOpenAdmin}
-              className="text-gray-400 hover:text-amber-400 cursor-pointer select-none transition-colors"
-              title="ওনার এক্সেস"
-            >
-              SUNDARBAN BD টিম 🔒
-            </span>
+            <span className="text-gray-400">SUNDARBAN BD টিম</span>
           </p>
           <div className="flex items-center gap-3">
             <span className="text-emerald-500 font-semibold">পাইকগাছা উপজেলা শাখা</span>

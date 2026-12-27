@@ -1195,8 +1195,11 @@ async function startServer() {
       : `${baseUrl}${logoUrlRaw.startsWith('/') ? '' : '/'}${logoUrlRaw}`;
 
     const requestPath = req.path && req.path !== '/index.html' ? req.path : '/';
+    const isAdminRoute = requestPath === '/admin' || requestPath.startsWith('/admin/');
     const canonicalUrl = `${baseUrl}${requestPath === '/' ? '/' : requestPath}`;
-    const robotsDirective = seo.indexable
+    const robotsDirective = isAdminRoute
+      ? 'noindex, nofollow'
+      : seo.indexable
       ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
       : 'noindex, nofollow';
 
@@ -1246,14 +1249,23 @@ async function startServer() {
       `<meta name="twitter:description" content="${escapeHtmlAttr(seo.description)}" />`
     );
     const brandTitle = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
+    const appTitle = isAdminRoute ? `${brandTitle} Admin` : brandTitle;
+    const shortAppTitle = isAdminRoute ? 'SBD Admin' : brandTitle;
     out = out.replace(
       /<meta\s+name=["']application-name["'][\s\S]*?\/?>/i,
-      `<meta name="application-name" content="${escapeHtmlAttr(brandTitle)}" />`
+      `<meta name="application-name" content="${escapeHtmlAttr(appTitle)}" />`
     );
     out = out.replace(
       /<meta\s+name=["']apple-mobile-web-app-title["'][\s\S]*?\/?>/i,
-      `<meta name="apple-mobile-web-app-title" content="${escapeHtmlAttr(brandTitle)}" />`
+      `<meta name="apple-mobile-web-app-title" content="${escapeHtmlAttr(shortAppTitle)}" />`
     );
+    if (isAdminRoute) {
+      out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlText(appTitle)} — অ্যাডমিন অ্যাপ</title>`);
+      out = out.replace(
+        /<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i,
+        `<link rel="manifest" href="/admin-manifest.json" />`
+      );
+    }
     out = out.replace(
       /<meta\s+name=["']twitter:image["'][\s\S]*?\/?>/i,
       `<meta name="twitter:image" content="${escapeHtmlAttr(absoluteLogoUrl)}" />`
@@ -1280,7 +1292,7 @@ async function startServer() {
     if (!seo.indexable) {
       return res.send(`User-agent: *\nDisallow: /\n`);
     }
-    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
   });
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {
@@ -1361,6 +1373,31 @@ async function startServer() {
       scope: '/',
       lang: 'bn',
       icons,
+    });
+  });
+
+  // Dedicated Separate Admin App Manifest (installs independently as SBD Admin)
+  app.get('/admin-manifest.json', (_req: Request, res: Response) => {
+    const brandName = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=300');
+    res.status(200).json({
+      id: '/admin',
+      name: `${brandName} Admin`,
+      short_name: 'SBD Admin',
+      description: `${brandName} লাইভ অর্ডার ও স্টোর ম্যানেজমেন্ট অ্যাডমিন অ্যাপ।`,
+      theme_color: '#064e3b',
+      background_color: '#064e3b',
+      display: 'standalone',
+      orientation: 'portrait',
+      start_url: '/admin',
+      scope: '/admin',
+      lang: 'bn',
+      icons: [
+        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
     });
   });
 
@@ -3653,7 +3690,10 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
       const accept = String(req.headers.accept || '');
       const isDocumentRoot =
         req.method === 'GET' &&
-        (req.path === '/' || req.path === '/index.html') &&
+        (req.path === '/' ||
+          req.path === '/index.html' ||
+          req.path === '/admin' ||
+          (req.path.startsWith('/admin/') && !path.extname(req.path))) &&
         accept.includes('text/html');
       if (!isDocumentRoot) return next();
       try {

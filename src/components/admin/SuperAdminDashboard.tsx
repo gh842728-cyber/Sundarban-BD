@@ -54,6 +54,7 @@ import {
 import { useStore } from '../../context/StoreContext';
 import { Product, Order, OrderStatus, MeasurementUnit } from '../../types';
 import { BrandLogo } from '../common/BrandLogo';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { uploadMediaImage } from '../../utils/mediaStorage';
 import { playOrderAlertSound, requestNotificationPermission } from '../../utils/notificationSound';
 import { buildWhatsAppChatUrl, cleanBdPhoneNumber } from '../../utils/phoneUtils';
@@ -69,6 +70,7 @@ interface SuperAdminDashboardProps {
   isOpen: boolean;
   onClose: () => void;
   onPrintInvoice: (order: Order) => void;
+  standaloneMode?: boolean;
 }
 
 type AdminView =
@@ -105,7 +107,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   isOpen,
   onClose,
   onPrintInvoice,
+  standaloneMode = false,
 }) => {
+  const { isInstalled, isInstallable, install } = usePWAInstall();
   const {
     products,
     categories,
@@ -282,6 +286,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
 
   // Password Change state
   const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [showNewAdminPassword, setShowNewAdminPassword] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
   const [passwordChangeError, setPasswordChangeError] = useState('');
 
@@ -414,9 +419,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             <div className="flex justify-center mb-3">
               <BrandLogo size="lg" customLogoUrl={settings.logoUrl} />
             </div>
-            <h2 className="text-xl font-black">SUNDARBAN BD</h2>
+            <h2 className="text-xl font-black">
+              {standaloneMode ? 'SUNDARBAN BD Admin' : 'SUNDARBAN BD'}
+            </h2>
             <p className="text-xs text-amber-300 mt-1 font-semibold">
-              ওনার / অ্যাডমিন লগইন (Admin Login)
+              {standaloneMode
+                ? 'আলাদা অ্যাডমিন অ্যাপ · একবার লগইন করলেই সেভ থাকবে'
+                : 'ওনার / অ্যাডমিন লগইন (Admin Login)'}
             </p>
           </div>
 
@@ -479,6 +488,28 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 ? 'ব্লক সক্রিয় রয়েছে...'
                 : 'নিরাপদ লগইন করুন'}
             </button>
+
+            {standaloneMode && !isInstalled && isInstallable && (
+              <button
+                type="button"
+                onClick={() => install()}
+                className="w-full py-2.5 bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>ফোনে আলাদা অ্যাডমিন অ্যাপ ইনস্টল করুন</span>
+              </button>
+            )}
+
+            {standaloneMode && (
+              <div className="text-center pt-1">
+                <a
+                  href="/"
+                  className="text-xs text-gray-500 hover:text-emerald-800 font-semibold hover:underline"
+                >
+                  মূল ওয়েবসাইটে ফিরে যান →
+                </a>
+              </div>
+            )}
           </form>
         </div>
       </div>
@@ -1507,7 +1538,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     নিরাপত্তা ও ব্যাকআপ (Backup)
                   </span>
                 </div>
-                <span className="text-xs text-emerald-700 font-bold">JSON Export</span>
+                <span className="text-xs text-emerald-700 font-bold">পাসওয়ার্ড ও ব্যাকআপ</span>
               </button>
 
               {/* 17. Invoices */}
@@ -4907,14 +4938,24 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <p className="text-xs text-gray-600">
                       বর্তমান পাসওয়ার্ড স্ট্যাটাস: <span className="font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">•••••••••••• (সুরক্ষিত ও এনক্রিপ্টেড)</span>
                     </p>
-                    <div className="flex gap-2">
-                      <input
-                        type="password"
-                        value={newAdminPassword}
-                        onChange={(e) => setNewAdminPassword(e.target.value)}
-                        placeholder="নতুন গোপন পাসওয়ার্ড লিখুন"
-                        className="flex-1 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
-                      />
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={showNewAdminPassword ? 'text' : 'password'}
+                          value={newAdminPassword}
+                          onChange={(e) => setNewAdminPassword(e.target.value)}
+                          placeholder="নতুন পাসওয়ার্ড লিখুন (কমপক্ষে ৪ অক্ষর)"
+                          className="w-full pl-3 pr-10 py-2 bg-white border border-gray-300 rounded-xl text-xs font-mono font-bold focus:ring-2 focus:ring-emerald-600 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewAdminPassword((v) => !v)}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 cursor-pointer p-1"
+                          title={showNewAdminPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                        >
+                          {showNewAdminPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={async () => {

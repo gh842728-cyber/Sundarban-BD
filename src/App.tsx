@@ -183,7 +183,24 @@ function MarketplaceMain() {
   const [trackInitialId, setTrackInitialId] = useState('');
   const [trackInitialPhone, setTrackInitialPhone] = useState('');
   const [liveChatOpen, setLiveChatOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const isStandaloneAdminApp = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.pathname === '/admin' ||
+      window.location.pathname.startsWith('/admin/')
+    );
+  }, []);
+
+  const [adminOpen, setAdminOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return (
+      window.location.pathname === '/admin' ||
+      window.location.pathname.startsWith('/admin/') ||
+      params.get('admin') === 'true' ||
+      window.location.hash === '#admin'
+    );
+  });
   const [sellerOpen, setSellerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
@@ -200,10 +217,10 @@ function MarketplaceMain() {
     }
   }, [settings.welcomeNoticeEnabled]);
 
-  // Secret Owner Access + Search/Category/Offers/Product URL params (?q=, ?category=, ?offers=1, ?product=) for SEO deep links
+  // Search/Category/Offers URL params (?q=, ?category=, ?offers=1) & SW notification deep link
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('admin') === 'true' || window.location.hash === '#admin') {
+    if (params.get('admin') === 'true' || window.location.hash === '#admin' || isStandaloneAdminApp) {
       setAdminOpen(true);
     }
     const qParam = params.get('q');
@@ -218,18 +235,6 @@ function MarketplaceMain() {
       setOfferPageOpen(true);
     }
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (
-        (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'a') ||
-        (e.altKey && e.key.toLowerCase() === 'a')
-      ) {
-        e.preventDefault();
-        setAdminOpen(true);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-
     const handleSwMessage = (event: MessageEvent) => {
       if (event?.data?.type === 'OPEN_ADMIN_ORDERS') {
         setAdminOpen(true);
@@ -240,12 +245,11 @@ function MarketplaceMain() {
     }
 
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.removeEventListener('message', handleSwMessage);
       }
     };
-  }, [setSearchQuery, setSelectedCategory]);
+  }, [setSearchQuery, setSelectedCategory, isStandaloneAdminApp]);
 
   const visibleProducts = useMemo(
     () => products.filter((p) => p.status !== 'draft' && !p.isHidden),
@@ -502,6 +506,41 @@ function MarketplaceMain() {
     }
     return map;
   }, [visibleProducts]);
+
+  // Dedicated Separate Admin App Mode (/admin) — zero storefront underneath, live sync 100% active
+  if (isStandaloneAdminApp) {
+    return (
+      <div className="min-h-screen bg-emerald-950 font-sans text-gray-900">
+        <LiveSyncNotificationToast
+          onOpenAdminOrders={() => setAdminOpen(true)}
+        />
+        <ModalErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="min-h-screen flex items-center justify-center bg-emerald-950 text-white text-sm font-bold">
+                SUNDARBAN BD Admin লোড হচ্ছে...
+              </div>
+            }
+          >
+            <SuperAdminDashboard
+              isOpen={true}
+              standaloneMode={true}
+              onClose={() => {
+                window.location.href = '/';
+              }}
+              onPrintInvoice={(order) => setPrintInvoiceOrder(order)}
+            />
+            {Boolean(printInvoiceOrder) && (
+              <InvoicePrintModal
+                order={printInvoiceOrder}
+                onClose={() => setPrintInvoiceOrder(null)}
+              />
+            )}
+          </Suspense>
+        </ModalErrorBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-gray-900 selection:bg-emerald-200">

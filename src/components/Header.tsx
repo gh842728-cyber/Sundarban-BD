@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
   Search,
   ShoppingCart,
@@ -67,24 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
   const pendingOrdersCount = orders.filter((o) => o.status === 'Pending').length;
   const activeOffersCount = (offers || []).filter((o) => o.active).length;
 
-  // Triple click detector on logo for secret owner access
-  const clickCountRef = useRef(0);
-  const clickTimerRef = useRef<NodeJS.Timeout | null>(null);
-
   const handleLogoClick = () => {
-    clickCountRef.current += 1;
-    if (clickTimerRef.current) clearTimeout(clickTimerRef.current);
-
-    if (clickCountRef.current >= 3) {
-      clickCountRef.current = 0;
-      onOpenAdmin();
-      return;
-    }
-
-    clickTimerRef.current = setTimeout(() => {
-      clickCountRef.current = 0;
-    }, 1200);
-
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
