@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
@@ -1117,9 +1118,130 @@ function getSyncSignatures() {
 // Brute-force Login Protection: Map of IP -> { count, lockedUntil }
 const failedLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
 
+// Lightweight in-memory per-IP rate limiter (zero external dependencies)
+interface RateBucket {
+  count: number;
+  resetAt: number;
+}
+const rateLimitBuckets = new Map<string, RateBucket>();
+
+function getClientIp(req: Request): string {
+  const ip = (req.ip || req.socket.remoteAddress || 'unknown').trim();
+  return ip.replace(/^::ffff:/, '');
+}
+
+function createRateLimiter(options: { key: string; max: number; windowMs: number; message: string }) {
+  return (req: Request, res: Response, next: () => void) => {
+    const now = Date.now();
+    const bucketKey = `${options.key}:${getClientIp(req)}`;
+    const existing = rateLimitBuckets.get(bucketKey);
+    if (!existing || existing.resetAt <= now) {
+      rateLimitBuckets.set(bucketKey, { count: 1, resetAt: now + options.windowMs });
+      return next();
+    }
+    if (existing.count >= options.max) {
+      const retrySec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        success: false,
+        error: options.message,
+        retryAfterSec: retrySec,
+      });
+    }
+    existing.count += 1;
+    return next();
+  };
+}
+
+// Periodically prune expired rate-limit & brute-force records to keep RAM tiny
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, b] of rateLimitBuckets.entries()) {
+    if (b.resetAt <= now) rateLimitBuckets.delete(k);
+  }
+  for (const [ip, rec] of failedLoginAttempts.entries()) {
+    if (rec.lockedUntil > 0 && rec.lockedUntil <= now) failedLoginAttempts.delete(ip);
+  }
+}, 5 * 60 * 1000);
+
+// Password Hashing (salted scrypt + constant-time verification)
+function hashAdminPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+function safeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf-8');
+  const bufB = Buffer.from(b, 'utf-8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function verifyAdminPassword(candidate: string, stored: string): { ok: boolean; needsUpgrade: boolean } {
+  if (!candidate || typeof candidate !== 'string' || !stored || typeof stored !== 'string') {
+    return { ok: false, needsUpgrade: false };
+  }
+  if (stored.startsWith('scrypt$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return { ok: false, needsUpgrade: false };
+    const [, salt, hexHash] = parts;
+    try {
+      const derived = crypto.scryptSync(candidate, salt, 64);
+      const expected = Buffer.from(hexHash, 'hex');
+      if (derived.length !== expected.length) return { ok: false, needsUpgrade: false };
+      return { ok: crypto.timingSafeEqual(derived, expected), needsUpgrade: false };
+    } catch {
+      return { ok: false, needsUpgrade: false };
+    }
+  }
+  // Backward-compatible legacy plaintext comparison in constant time; auto-upgraded to scrypt after login
+  const matched = safeStringEqual(candidate, stored);
+  return { ok: matched, needsUpgrade: matched };
+}
+
+function isAllowedCorsOrigin(origin: string | undefined, req: Request): boolean {
+  if (!origin) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0].toLowerCase();
+    if (host === reqHost) return true;
+    if (host === 'sundarban-bd.onrender.com' || host.endsWith('.onrender.com')) return true;
+    if (host.endsWith('.run.app')) return true;
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+    const customDomain = String((db.settings as any)?.customDomainUrl || '').trim();
+    if (customDomain) {
+      try {
+        const customHost = new URL(customDomain).hostname.toLowerCase();
+        if (host === customHost || host === `www.${customHost}`) return true;
+      } catch {}
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   const PORT = parseInt(process.env.PORT || '3000', 10);
+
+  // Global security headers (iframe-safe for AI Studio preview)
+  app.use((req: Request, res: Response, next: () => void) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   // Sync with Firestore in background then attach real-time onSnapshot listeners!
   syncWithFirestore()
@@ -1488,12 +1610,54 @@ async function startServer() {
     },
   }));
 
-  // CORS, Cache-Control & Gzip Compression for all /api endpoints
+  // Hardened CORS, Rate Limit Shield, Cache-Control & Gzip Compression for all /api endpoints
+  const apiGeneralLimiter = createRateLimiter({
+    key: 'api_global',
+    max: 180,
+    windowMs: 60 * 1000,
+    message: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+  });
+  const loginRateLimiter = createRateLimiter({
+    key: 'auth_login',
+    max: 15,
+    windowMs: 5 * 60 * 1000,
+    message: 'নিরাপত্তা সতর্কতা: অতিরিক্ত লগইন চেষ্টা করা হয়েছে। ৫ মিনিট পর চেষ্টা করুন।',
+  });
+  const orderRateLimiter = createRateLimiter({
+    key: 'public_orders',
+    max: 10,
+    windowMs: 10 * 60 * 1000,
+    message: 'নিরাপত্তার স্বার্থে অল্প সময়ে অতিরিক্ত অর্ডার ব্লক করা হয়েছে। কিছুক্ষণ পর চেষ্টা করুন।',
+  });
+  const messageRateLimiter = createRateLimiter({
+    key: 'public_messages',
+    max: 25,
+    windowMs: 60 * 1000,
+    message: 'অতিরিক্ত মেসেজ পাঠানো হয়েছে। অনুগ্রহ করে ১ মিনিট অপেক্ষা করুন।',
+  });
+  const reviewRateLimiter = createRateLimiter({
+    key: 'public_reviews',
+    max: 10,
+    windowMs: 10 * 60 * 1000,
+    message: 'অল্প সময়ে অতিরিক্ত রিভিউ দেওয়া যাচ্ছে না। কিছুক্ষণ পর চেষ্টা করুন।',
+  });
+
   app.use('/api', (req: Request, res: Response, next: () => void) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin as string | undefined;
+    if (origin && isAllowedCorsOrigin(origin, req)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+
+    if (req.method === 'OPTIONS') {
+      if (origin && !isAllowedCorsOrigin(origin, req)) {
+        return res.status(403).json({ error: 'অনুমোদিত নয়।' });
+      }
+      return res.status(204).end();
+    }
 
     const acceptEncoding = String(req.headers['accept-encoding'] || '');
     if (acceptEncoding.includes('gzip')) {
@@ -1519,17 +1683,33 @@ async function startServer() {
       }) as typeof res.json;
     }
 
-    next();
+    if (req.path === '/health' || req.path === '/live-events') return next();
+    return apiGeneralLimiter(req, res, next);
   });
+
+  app.post('/api/auth/login', loginRateLimiter);
+  app.post('/api/orders', orderRateLimiter);
+  app.post('/api/messages', messageRateLimiter);
+  app.post('/api/reviews', reviewRateLimiter);
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ ok: true, service: 'sundarban-bd', uptime: Math.round(process.uptime()) });
   });
 
+  const ADMIN_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
   // Helper middleware to check Admin auth (reads from in-memory db first for <1ms check!)
   const verifyAdminSessionToken = async (token?: string | null): Promise<boolean> => {
-    if (!token || typeof token !== 'string') return false;
-    if (db.adminSessions[token]) return true;
+    if (!token || typeof token !== 'string' || token.length < 16 || token.length > 160) return false;
+    const memCreated = db.adminSessions[token];
+    if (memCreated) {
+      if (Date.now() - memCreated <= ADMIN_SESSION_TTL_MS) {
+        return true;
+      }
+      delete db.adminSessions[token];
+      saveDatabase(db);
+      return false;
+    }
     if (firestoreDb) {
       try {
         const snap = await getDoc(doc(firestoreDb, 'admin_sessions', token));
@@ -1627,11 +1807,11 @@ async function startServer() {
     });
   });
 
-  // Admin Login with Brute-Force Rate Limiting & Audit History
+  // Admin Login with Brute-Force Lockout, Scrypt Verification, Crypto Tokens & Audit History
   app.post('/api/auth/login', async (req: Request, res: Response) => {
-    const { password } = req.body;
-    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
-    const userAgent = req.headers['user-agent'] || 'unknown';
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    const clientIp = getClientIp(req);
+    const userAgent = String(req.headers['user-agent'] || 'unknown');
     const now = Date.now();
 
     // Check if IP is currently locked due to brute force
@@ -1647,12 +1827,29 @@ async function startServer() {
       });
     }
 
-    const currentAdminPassword = (db.settings as any)?.adminPassword || 'tahatohamunniS123';
-    const isValid = password === currentAdminPassword;
+    const envOverridePassword = (process.env.ADMIN_PASSWORD || '').trim();
+    const storedPassword = String((db.settings as any)?.adminPassword || 'tahatohamunniS123');
+    const checkResult = envOverridePassword
+      ? { ok: safeStringEqual(rawPassword, envOverridePassword), needsUpgrade: false }
+      : verifyAdminPassword(rawPassword, storedPassword);
+    const isValid = checkResult.ok;
+
+    // Auto-upgrade legacy plaintext password to salted scrypt hash after verified login
+    if (isValid && checkResult.needsUpgrade && !envOverridePassword) {
+      const hashed = hashAdminPassword(rawPassword);
+      db.settings = db.settings || ({} as any);
+      (db.settings as any).adminPassword = hashed;
+      saveDatabase(db);
+      if (firestoreDb) {
+        try {
+          await setDoc(doc(firestoreDb, 'settings', 'general'), { adminPassword: hashed }, { merge: true });
+        } catch {}
+      }
+    }
 
     // Record login audit log
     const logEntry = {
-      id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      id: `log-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
       timestamp: new Date().toISOString(),
       ip: clientIp,
       userAgent: userAgent.substring(0, 100),
@@ -1670,7 +1867,7 @@ async function startServer() {
 
     if (isValid) {
       failedLoginAttempts.delete(clientIp);
-      const token = `sundarban-adm-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      const token = `sundarban-adm-${crypto.randomBytes(32).toString('hex')}`;
       db.adminSessions[token] = now;
       saveDatabase(db);
       if (firestoreDb) {
@@ -1679,7 +1876,7 @@ async function startServer() {
             token,
             role: 'super_admin',
             createdAt: now,
-            expiresAt: now + 7 * 24 * 3600 * 1000,
+            expiresAt: now + ADMIN_SESSION_TTL_MS,
           });
         } catch (e) {}
       }
@@ -1713,24 +1910,29 @@ async function startServer() {
     }
   });
 
-  // Admin Change Password (Protected)
+  // Admin Change Password (Protected, always stores salted scrypt hash)
   app.post('/api/auth/password', checkAdminToken, async (req: Request, res: Response) => {
     const { password } = req.body;
     if (!password || typeof password !== 'string' || password.trim().length < 4) {
       return res.status(400).json({ success: false, error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
     }
+    const cleanPw = password.trim();
+    if (cleanPw.length > 128) {
+      return res.status(400).json({ success: false, error: 'পাসওয়ার্ড সর্বোচ্চ ১২৮ অক্ষরের হতে পারবে।' });
+    }
+    const hashed = hashAdminPassword(cleanPw);
     db.settings = db.settings || ({} as any);
-    (db.settings as any).adminPassword = password.trim();
+    (db.settings as any).adminPassword = hashed;
     saveDatabase(db);
 
     if (firestoreDb) {
       try {
-        await setDoc(doc(firestoreDb, 'settings', 'general'), { adminPassword: password.trim() }, { merge: true });
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { adminPassword: hashed }, { merge: true });
       } catch (e) {
         console.warn('Firestore password save notice:', e);
       }
     }
-    return res.json({ success: true, message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।' });
+    return res.json({ success: true, message: 'পাসওয়ার্ড নিরাপদভাবে এনক্রিপ্ট করে পরিবর্তন করা হয়েছে।' });
   });
 
   // Verify Admin Session
@@ -3179,37 +3381,13 @@ async function startServer() {
     res.json({ success: true });
   });
 
-  // Backup & Restore
-  app.get('/api/backup/export', async (req: Request, res: Response) => {
-    const token = req.headers.authorization?.replace('Bearer ', '').trim();
-    const isAdminReq = await verifyAdminSessionToken(token);
+  // Backup & Restore (Admin-Only Protected)
+  app.get('/api/backup/export', checkAdminToken, async (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename=sundarban-bd-backup-${Date.now()}.json`);
-    if (isAdminReq) {
-      const { adminSessions: _s, ...rest } = db;
-      const { adminPassword: _pw, ...safeSettings } = (rest.settings || {}) as any;
-      return res.send(JSON.stringify({ ...rest, settings: safeSettings }, null, 2));
-    }
-    const { adminPassword: _pw, ...publicSettings } = (db.settings || {}) as any;
-    res.send(
-      JSON.stringify(
-        {
-          products: (db.products || []).map(stripCostFields),
-          categories: db.categories,
-          orders: db.orders,
-          messages: db.messages,
-          faqList: db.faqList,
-          settings: publicSettings,
-          sellers: db.sellers,
-          reviews: db.reviews || [],
-          offerBanners: db.offerBanners || [],
-          offers: db.offers || [],
-          luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
-        },
-        null,
-        2
-      )
-    );
+    const { adminSessions: _s, ...rest } = db;
+    const { adminPassword: _pw, ...safeSettings } = (rest.settings || {}) as any;
+    return res.send(JSON.stringify({ ...rest, settings: safeSettings }, null, 2));
   });
 
   app.post('/api/backup/restore', checkAdminToken, async (req: Request, res: Response) => {
@@ -3224,11 +3402,19 @@ async function startServer() {
       orders: Array.isArray(importedData.orders) ? importedData.orders : db.orders,
       messages: Array.isArray(importedData.messages) ? importedData.messages : db.messages,
       faqList: Array.isArray(importedData.faqList) ? importedData.faqList : db.faqList,
-      settings: importedData.settings ? { ...db.settings, ...importedData.settings } : db.settings,
+      settings: importedData.settings
+        ? {
+            ...db.settings,
+            ...(() => {
+              const { adminPassword: _ignoredPw, ...safeImportedSettings } = importedData.settings;
+              return safeImportedSettings;
+            })(),
+          }
+        : db.settings,
       sellers: Array.isArray(importedData.sellers) ? importedData.sellers : db.sellers,
       reviews: Array.isArray(importedData.reviews) ? importedData.reviews : (db.reviews || initialReviews),
       loginHistory: Array.isArray(importedData.loginHistory) ? importedData.loginHistory : (db.loginHistory || []),
-      adminSessions: importedData.adminSessions || db.adminSessions,
+      adminSessions: db.adminSessions,
       orderSequence: typeof importedData.orderSequence === 'number' ? importedData.orderSequence : db.orderSequence,
       productCosts: importedData.productCosts && typeof importedData.productCosts === 'object' ? importedData.productCosts : db.productCosts,
       orderCosts: importedData.orderCosts && typeof importedData.orderCosts === 'object' ? importedData.orderCosts : db.orderCosts,

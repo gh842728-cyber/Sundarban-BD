@@ -4929,14 +4929,37 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     <p className="text-xs text-emerald-800">
                       সকল পণ্য, অর্ডার, সেটিংস, মেসেজ ও ক্যাটাগরি একসাথে একটি JSON ফাইলে সেভ রাখুন:
                     </p>
-                    <a
-                      href="/api/backup/export"
-                      download
-                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const token = localStorage.getItem('sundarban_admin_token') || '';
+                          const res = await fetch('/api/backup/export', {
+                            headers: { Authorization: `Bearer ${token}` },
+                          });
+                          if (!res.ok) {
+                            triggerSaveToast('ব্যাকআপ ডাউনলোড ব্যর্থ! পুনরায় লগইন করুন।', 'error');
+                            return;
+                          }
+                          const blob = await res.blob();
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement('a');
+                          a.href = url;
+                          a.download = `sundarban-bd-backup-${Date.now()}.json`;
+                          document.body.appendChild(a);
+                          a.click();
+                          a.remove();
+                          URL.revokeObjectURL(url);
+                          triggerSaveToast('✓ নিরাপদ ব্যাকআপ JSON ডাউনলোড হয়েছে!');
+                        } catch {
+                          triggerSaveToast('ব্যাকআপ ডাউনলোডে সমস্যা হয়েছে।', 'error');
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span>ব্যাকআপ JSON ডাউনলোড করুন</span>
-                    </a>
+                    </button>
                   </div>
 
                   {/* Password Changer */}
