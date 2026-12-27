@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: sundarban-bd
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --include=dev --legacy-peer-deps && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production

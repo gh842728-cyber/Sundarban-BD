@@ -1,0 +1,6 @@
+{
+  "name": "SUNDARBAN BD — বাংলাদেশের অনলাইন মার্কেটপ্লেস",
+  "description": "SUNDARBAN BD - পাইকগাছা ও বাংলাদেশের বিশ্বস্ত অনলাইন মার্কেটপ্লেস। গ্রোসারি, নিত্যপ্রয়োজনীয় পণ্য সরাসরি ঘরে বসে অর্ডার করুন।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

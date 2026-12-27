@@ -1,0 +1,3731 @@
+import express from 'express';
+import type { Request, Response } from 'express';
+import fs from 'fs';
+import path from 'path';
+import zlib from 'zlib';
+import { fileURLToPath } from 'url';
+import dotenv from 'dotenv';
+import { GoogleGenAI } from '@google/genai';
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import { getFirestore, collection, getDocs, doc, setDoc, deleteDoc, getDoc, onSnapshot } from 'firebase/firestore';
+
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const DATA_DIR = path.join(__dirname, 'data');
+const DOWNLOADS_DIR = path.join(DATA_DIR, 'downloads');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+
+// Ensure data & downloads directories exist
+if (!fs.existsSync(DATA_DIR)) {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+if (!fs.existsSync(DOWNLOADS_DIR)) {
+  fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
+}
+
+// Initial DB seed data
+const initialCategories = [
+  { id: 'cat-poultry', nameBn: 'মুরগি ও হাঁস', nameEn: 'Poultry & Ducks', icon: 'Bird' },
+  { id: 'cat-fish', nameBn: 'মাছ ও সামুদ্রিক পণ্য', nameEn: 'Fresh Fish & Seafood', icon: 'Fish' },
+  { id: 'cat-meat', nameBn: 'গরু ও খাসির মাংস', nameEn: 'Meat & Mutton', icon: 'Beef' },
+  { id: 'cat-veg', nameBn: 'শাকসবজি ও ফলমূল', nameEn: 'Vegetables & Fruits', icon: 'Carrot' },
+  { id: 'cat-grocery', nameBn: 'চাল, ডাল ও গ্রোসারি', nameEn: 'Rice, Lentils & Groceries', icon: 'ShoppingBag' },
+  { id: 'cat-honey', nameBn: 'তেল, মসলা ও খাঁটি মধু', nameEn: 'Oil, Spices & Honey', icon: 'Droplets' },
+  { id: 'cat-fashion', nameBn: 'পোশাক ও ফ্যাশন', nameEn: 'Clothing & Fashion', icon: 'Shirt' },
+  { id: 'cat-electronics', nameBn: 'ইলেকট্রনিক্স ও গ্যাজেট', nameEn: 'Electronics & Gadgets', icon: 'Smartphone' },
+  { id: 'cat-home', nameBn: 'ঘর ও রান্নাঘর', nameEn: 'Home & Kitchen', icon: 'Home' },
+  { id: 'cat-other', nameBn: 'অন্যান্য পণ্য', nameEn: 'Other Essentials', icon: 'Box' },
+];
+
+const initialFAQ = [
+  {
+    id: 'faq-1',
+    question: 'আপনাদের ডেলিভারি এলাকা কোনটি?',
+    answer:
+      'বর্তমানে আমাদের ডেলিভারি সেবা শুধুমাত্র খুলনা জেলার পাইকগাছা উপজেলার সকল ইউনিয়ন ও গ্রামে কার্যকর রয়েছে। পাইকগাছার বাইরে আপাতত অর্ডার গ্রহণ করা হচ্ছে না। ভবিষ্যতে খুলনা ও সারা বাংলাদেশে সম্প্রসারিত হবে।',
+    category: 'Delivery',
+    priority: 1,
+  },
+  {
+    id: 'faq-2',
+    question: 'অর্ডার কীভাবে করতে হয়?',
+    answer:
+      'যে পণ্যটি নিতে চান, তার নিচে "অর্ডার করুন" বা "Add to Cart" চাপুন। এরপর আপনার নাম, মোবাইল নম্বর, পাইকগাছার ইউনিয়ন ও গ্রাম লিখে "Submit Order" চাপলেই অর্ডার কনফার্মেশনের জন্য জমা হবে।',
+    category: 'Ordering',
+    priority: 2,
+  },
+  {
+    id: 'faq-3',
+    question: 'ডেলিভারি চার্জ কত?',
+    answer:
+      'পাইকগাছা উপজেলার অভ্যন্তরে ডেলিভারি চার্জ: ৭নং গদাইপুর ইউনিয়ন ২০ টাকা, পাইকগাছা পৌরসভা ও ২নং কপিলমুনি ইউনিয়ন ৪০ টাকা। অন্যান্য ইউনিয়ন (রাড়ুলী, লস্কর, হরিঢালী, লতা, দেলুটি, সোলাদানা, গড়ইখালী, চাঁদখালী) দূরত্ব ও যাতায়াত খরচ অনুযায়ী আলোচনা সাপেক্ষে নির্ধারিত হবে। ১৫০০ টাকার বেশি কেনাকাটায় সম্পূর্ণ ফ্রি ডেলিভারি!',
+    category: 'Delivery',
+    priority: 3,
+  },
+  {
+    id: 'faq-4',
+    question: 'পেমেন্ট কীভাবে করব?',
+    answer:
+      'ক্যাশ অন ডেলিভারি (পণ্য হাতে পেয়ে টাকা দেওয়া), বিকাশ (bKash) ও নগদ (Nagad) এর মাধ্যমে নিরাপদ পেমেন্ট করতে পারবেন।',
+    category: 'Payment',
+    priority: 4,
+  },
+  {
+    id: 'faq-5',
+    question: 'দেশি বা ব্রয়লার মুরগি কি পাওয়া যাবে?',
+    answer:
+      'হ্যাঁ, দেশি মুরগি, সোনালি মুরগি, ব্রয়লার ও হাঁস আমাদের প্ল্যাটফর্মে যুক্ত করা হয়। ওয়েবসাইট হোমপেজে বর্তমান লাইভ স্টক ও মূল্য দেখে সরাসরি অর্ডার করতে পারবেন।',
+    category: 'Products',
+    priority: 5,
+  },
+];
+
+const initialSettings = {
+  brandName: 'SUNDARBAN BD',
+  tagline: 'বাংলাদেশের অনলাইন মার্কেটপ্লেস',
+  logoUrl: '/logo.png',
+  officialPhone: '01932-813616',
+  secondaryPhone: '01913178633',
+  whatsappNumber: '01932-813616',
+  facebookPageUrl: 'https://www.facebook.com/share/19mYRDoEWH/',
+  facebookPageName: 'SUNDARBAN BD Official',
+  deliveryZone: 'paikgacha',
+  deliveryCharges: {
+    paikgacha: 50,
+    paikgachaNear: 20,
+    paikgachaMedium: 50,
+    paikgachaRemote: 0,
+    khulna: 70,
+    bangladesh: 120,
+    freeDeliveryMin: 1500,
+  },
+  paymentMethods: {
+    cod: true,
+    bkash: true,
+    nagad: true,
+    bkashNumber: '01932-813616',
+    nagadNumber: '01932-813616',
+  },
+  welcomeNoticeEnabled: true,
+  welcomeNoticeText:
+    'আসসালামু আলাইকুম! ❤️\nআপনাকে SUNDARBAN BD-তে স্বাগতম।\n\nআমাদের ডেলিভারি সেবা বর্তমানে শুধুমাত্র পাইকগাছা উপজেলার মধ্যে সীমাবদ্ধ। দুঃখিত, পাইকগাছা উপজেলার বাইরে আপাতত কোনো অর্ডার গ্রহণ করা হচ্ছে না।\n\nআপনার অর্ডারটি জমা দেওয়ার পর আমাদের Admin যাচাই করে নিশ্চিত করবেন। এরপর খুব দ্রুত আমাদের প্রতিনিধি আপনার সঙ্গে যোগাযোগ করবেন।\n\nআপনাকে অসংখ্য ধন্যবাদ।\nSUNDARBAN BD — আপনার এলাকার অনলাইন শপিং ঠিকানা।',
+  multiVendorEnabled: false,
+  currencySymbol: '৳',
+  coupons: [
+    { id: 'cpn-1', code: 'SUNDARBAN10', discountType: 'percentage', discountValue: 10, minOrder: 500, active: true },
+    { id: 'cpn-2', code: 'PAIKGACHA50', discountType: 'fixed', discountValue: 50, minOrder: 1000, active: true },
+  ],
+  smsSettings: {
+    enabled: true,
+    senderId: 'SUNDARBANBD',
+    orderConfirmationTemplate: 'প্রিয় গ্রাহক, SUNDARBAN BD-তে আপনার অর্ডারটি সফলভাবে জমা হয়েছে। অর্ডার আইডি: {orderId}। ধন্যবাদ!',
+  },
+  shopDetails: {
+    email: 'contact@sundarbanbd.com',
+    address: 'মেইন রোড, পাইকগাছা বাজার, পাইকগাছা, খুলনা',
+    openingHours: 'সকাল ৮:০০ টা – রাত ১০:০০ টা (প্রতিদিন)',
+  },
+  adminPassword: 'tahatohamunniS123',
+  flashSale: {
+    enabled: true,
+    title: '🔥 ধামাকা ফ্ল্যাশ সেল!',
+    subtitle: 'পাইকগাছা উপজেলার সেরা অফার — সীমিত সময়ের সুযোগ',
+    discountText: 'সর্বোচ্চ ২০% পর্যন্ত বিশেষ ছাড়!',
+    endTime: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
+    targetCategory: 'মুরগি ও হাঁস',
+  },
+  offerBannerEnabled: true,
+  customDomainUrl: 'https://tinyurl.com/Sundarbanbd',
+  seoSettings: {
+    title: 'SUNDARBAN BD | Sundarban BD Online Marketplace | সুন্দরবন বিডি',
+    description:
+      'সুন্দরবন বিডি (SUNDARBAN BD) – Sundarban BD Online Marketplace। পাইকগাছা ও খুলনায় দেশি মুরগি, তাজা মাছ, খাঁটি মধু, বেকারি ও গ্রোসারি অর্ডার করুন।',
+    keywords:
+      'SUNDARBAN BD, Sundarban BD Online Marketplace, সুন্দরবন বিডি, সুন্দরবন বিডি পাইকগাছা, পাইকগাছা অনলাইন শপিং, খুলনা অনলাইন মার্কেট, দেশি মুরগি, তাজা মাছ, খাঁটি মধু',
+    googleVerificationCode: '',
+    googleHtmlFileName: '',
+    googleHtmlFileContent: '',
+    indexable: true,
+  },
+  shortcutDownload: {
+    enabled: false,
+    buttonLabel: 'ডাউনলোড করুন',
+    fileName: '',
+    mimeType: '',
+    fileSize: 0,
+    storageType: 'server' as const,
+    downloadUrl: '',
+    storedFileName: '',
+    updatedAt: '',
+    downloadCount: 0,
+  },
+};
+
+interface LuckyCouponServerRecord {
+  id: string;
+  title: string;
+  subtitle?: string;
+  code: string;
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  minOrder: number;
+  active: boolean;
+  isClaimed: boolean;
+  claimedByName?: string;
+  claimedByPhone?: string;
+  claimedAt?: string;
+  claimToken?: string;
+  isRedeemed?: boolean;
+  redeemedOrderId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface DatabaseSchema {
+  products: any[];
+  categories: any[];
+  orders: any[];
+  messages: any[];
+  faqList: any[];
+  settings: typeof initialSettings;
+  sellers: any[];
+  adminSessions: Record<string, number>;
+  orderSequence: number;
+  reviews: any[];
+  loginHistory: any[];
+  productCosts: Record<string, number>;
+  orderCosts: Record<string, { totalCost: number; itemCosts: Record<string, number> }>;
+  luckyCoupon: LuckyCouponServerRecord | null;
+  offerBanners: any[];
+  offers: any[];
+  adminNotifications: any[];
+}
+
+const initialLuckyCoupon: LuckyCouponServerRecord = {
+  id: 'lucky-round-1',
+  title: '🎁 আজকের ভাগ্য কুপন — শুধু ১ জন বিজয়ী!',
+  subtitle: 'আঙুল দিয়ে ঘষে দেখুন! সবার আগে যিনি ঘষবেন একমাত্র তিনিই কুপনটি পাবেন।',
+  code: 'BHAGGO50',
+  discountType: 'fixed',
+  discountValue: 50,
+  minOrder: 300,
+  active: true,
+  isClaimed: false,
+  claimedByName: '',
+  claimedByPhone: '',
+  claimedAt: '',
+  claimToken: '',
+  isRedeemed: false,
+  redeemedOrderId: '',
+  createdAt: '2026-11-12T00:00:00.000Z',
+  updatedAt: '2026-11-12T00:00:00.000Z',
+};
+
+function stripLuckySecretFields(lucky: LuckyCouponServerRecord | null | undefined) {
+  if (!lucky || typeof lucky !== 'object') return null;
+  const { code: _code, claimToken: _token, claimedByPhone: _phone, ...publicLucky } = lucky;
+  return publicLucky;
+}
+
+function stripCostFields(product: any) {
+  if (!product || typeof product !== 'object') return product;
+  const { purchasePrice: _p, costPrice: _c, ...publicProduct } = product;
+  return publicProduct;
+}
+
+const initialProducts = [
+  {
+    id: 'prod-broiler-1',
+    nameBn: 'ব্রয়লার মুরগি (জ্যান্ত)',
+    nameEn: 'Fresh Broiler Chicken (Live)',
+    category: 'মুরগি ও হাঁস',
+    regularPrice: 230,
+    salePrice: 190,
+    discountPercent: 17,
+    unit: 'KG',
+    stockQuantity: 50,
+    description: 'তাজা ও সুস্থ জ্যান্ত ব্রয়লার মুরগি।\n• পূর্বের মূল্য: ২৩০ টাকা কেজি\n• বর্তমান বিশেষ ছাড় মূল্য: মাত্র ১৯০ টাকা প্রতি কেজি (৪০ টাকা সাশ্রয়!)\n• সরাসরি খামার থেকে সংগৃহীত শতভাগ সুস্থ ও তাজা ব্রয়লার।\n• অর্ডার অনুযায়ী নিখুঁত লাইভ ওজনে সরবরাহ করা হয়।\n• পাইকগাছা উপজেলার সকল ইউনিয়নে দ্রুততম হোম ডেলিভারি ও ক্যাশ অন ডেলিভারি সুবিধা।',
+    images: ['/images/broiler-chicken.jpg', '/assets/aistudio/IMG_0e8e9364-cac3-4305-9b16-d53c6686c786_e0971ab7.jpg'],
+    status: 'published',
+    isAvailable: true,
+    shopName: 'SUNDARBAN পোল্ট্রি',
+    createdAt: '2026-11-06T12:00:00.000Z',
+    updatedAt: '2026-11-06T12:00:00.000Z',
+  },
+  {
+    id: 'prod-biscuit-1',
+    nameBn: 'বাড়ি বানানো সাদা রঙের বিস্কুট',
+    nameEn: 'Homemade White Crispy Biscuits',
+    category: 'চাল, ডাল ও গ্রোসারি',
+    regularPrice: 280,
+    salePrice: 250,
+    discountPercent: 11,
+    unit: 'KG',
+    stockQuantity: 40,
+    description: 'ঘরোয়া পরিবেশে সম্পূর্ণ স্বাস্থ্যসম্মত উপায়ে প্রস্তুতকৃত নরম ও মুচমুচে সাদা রঙের খাঁটি বিস্কুট।\n• খুচরা বিক্রয় মূল্য: ২৫০ টাকা প্রতি কেজি।\n• 🌟 বিশেষ পাইকারি ধামাকা অফার: ১০ কেজি বা তার বেশি নিলে প্রতি কেজি মাত্র ২০০ টাকা!\n• উপাদান: সেরা মানের ময়দা, চিনি, খাঁটি উপাদান ও স্বাস্থ্যকর প্রাকৃতিক ফ্লেভার।\n• বিকালের চা বা অতিথি আপ্যায়নে এবং পরিবারের সবার জন্য একদম খাঁটি ও সুস্বাদু।\n• পাইকগাছা উপজেলার সকল গ্রামে দ্রুত হোম ডেলিভারি।',
+    images: ['/images/white-biscuits.png', '/assets/aistudio/file_0000000038188211b5288d1edcbcebd5_daaa2268.png'],
+    status: 'published',
+    isAvailable: true,
+    shopName: 'SUNDARBAN হোমমেড ফুড',
+    createdAt: '2026-11-06T12:00:00.000Z',
+    updatedAt: '2026-11-06T12:00:00.000Z',
+  },
+  {
+    id: 'prod-1794042694838-l4y01',
+    nameBn: 'দুই রকম নারকেলের নাড়ু',
+    nameEn: 'Two types of coconut shells',
+    category: 'চাল, ডাল ও গ্রোসারি',
+    regularPrice: 200,
+    salePrice: 130,
+    discountPercent: 35,
+    unit: 'Packet',
+    stockQuantity: 30,
+    description: '🍡 সুস্বাদু দুই রকমের নাড়ু\n\nদুই রকমের মজাদার নাড়ু পাওয়া যাচ্ছে। তাজা উপকরণে তৈরি, সুস্বাদু ও মুখরোচক। এছাড়াও আরও বিভিন্ন ধরনের নাড়ু পাওয়া যাবে। প্রতি প্যাকেটে ৫০০ গ্রাম করে থাকে।',
+    images: ['/images/coconut-naru.jpg'],
+    status: 'published',
+    isAvailable: true,
+    shopName: 'SUNDARBAN BD',
+    createdAt: '2026-11-07T09:11:34.953Z',
+    updatedAt: '2026-11-07T09:11:34.958Z',
+  },
+];
+
+
+const initialReviews = [
+  {
+    id: 'rev-1',
+    productId: 'prod-broiler-1',
+    productNameBn: 'ব্রয়লার মুরগি (জ্যান্ত)',
+    customerName: 'মো: রফিকুল ইসলাম',
+    customerPhone: '01712***123',
+    rating: 5,
+    comment: 'মুরগি একদম তাজা ও সুস্থ পেয়েছি। পাইকগাছা বাজারে গিয়ে আনার ঝামেলা ছাড়াই বাড়িতে বসে সঠিক ওজনে পেলাম। খুব ভালো সেবা!',
+    createdAt: '2026-11-10T10:30:00.000Z',
+    status: 'approved',
+  },
+  {
+    id: 'rev-2',
+    productId: 'prod-biscuit-1',
+    productNameBn: 'বাড়ি বানানো সাদা রঙের বিস্কুট',
+    customerName: 'তানজিলা আক্তার',
+    customerPhone: '01932***554',
+    rating: 5,
+    comment: 'ঘরোয়া বিস্কুটগুলো সত্যিই অসাধারণ ও মুচমুচে! বাচ্চাদের বিকালের নাস্তায় খুব পছন্দ হয়েছে। ১০ কেজি অফারে নেওয়াতে অনেক সাশ্রয় হলো।',
+    createdAt: '2026-11-09T16:20:00.000Z',
+    status: 'approved',
+  },
+  {
+    id: 'rev-3',
+    productId: 'prod-1794042694838-l4y01',
+    productNameBn: 'দুই রকম নারকেলের নাড়ু',
+    customerName: 'সুব্রত কুমার',
+    customerPhone: '01819***789',
+    rating: 5,
+    comment: 'খাঁটি নারকেল ও গুড়ের তৈরি নাড়ু, মুখে দিলেই ছোটবেলার স্বাদ মনে পড়ে যায়। ডেলিভারিও সময়মতো পেয়েছি। ধন্যবাদ সুন্দরবন বিডি!',
+    createdAt: '2026-11-08T14:15:00.000Z',
+    status: 'approved',
+  },
+];
+
+function sanitizeForFirestore<T>(obj: T): T {
+  if (obj === null || obj === undefined) return obj;
+  if (Array.isArray(obj)) {
+    return obj
+      .filter((item) => item !== undefined)
+      .map((item) => (typeof item === 'object' ? sanitizeForFirestore(item) : item)) as unknown as T;
+  }
+  if (typeof obj === 'object' && !(obj instanceof Date)) {
+    const clean: Record<string, any> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) {
+        clean[k] = v !== null && typeof v === 'object' ? sanitizeForFirestore(v) : v;
+      }
+    }
+    return clean as T;
+  }
+  return obj;
+}
+
+function loadDatabase(): DatabaseSchema {
+  try {
+    if (!fs.existsSync(DB_FILE)) {
+      const defaultDb: DatabaseSchema = {
+        products: initialProducts,
+        categories: initialCategories,
+        orders: [],
+        messages: [],
+        faqList: initialFAQ,
+        settings: initialSettings,
+        sellers: [],
+        adminSessions: {},
+        orderSequence: 1024,
+        reviews: [],
+        loginHistory: [],
+        productCosts: {},
+        orderCosts: {},
+        luckyCoupon: initialLuckyCoupon,
+        offerBanners: [],
+        offers: [],
+        adminNotifications: [],
+      };
+      fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
+      return defaultDb;
+    }
+    const content = fs.readFileSync(DB_FILE, 'utf-8');
+    const parsed = JSON.parse(content);
+    return {
+      products: Array.isArray(parsed.products) ? parsed.products.map(stripCostFields) : initialProducts,
+      categories: Array.isArray(parsed.categories) ? parsed.categories : initialCategories,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+      faqList: Array.isArray(parsed.faqList) ? parsed.faqList : initialFAQ,
+      settings: parsed.settings ? { ...initialSettings, ...parsed.settings } : initialSettings,
+      sellers: Array.isArray(parsed.sellers) ? parsed.sellers : [],
+      adminSessions: parsed.adminSessions || {},
+      orderSequence: typeof parsed.orderSequence === 'number' ? parsed.orderSequence : 1024,
+      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
+      loginHistory: Array.isArray(parsed.loginHistory) ? parsed.loginHistory : [],
+      productCosts: parsed.productCosts && typeof parsed.productCosts === 'object' ? parsed.productCosts : {},
+      orderCosts: parsed.orderCosts && typeof parsed.orderCosts === 'object' ? parsed.orderCosts : {},
+      luckyCoupon: parsed.luckyCoupon === undefined ? initialLuckyCoupon : parsed.luckyCoupon,
+      offerBanners: Array.isArray(parsed.offerBanners) ? parsed.offerBanners : [],
+      offers: Array.isArray(parsed.offers) ? parsed.offers : [],
+      adminNotifications: Array.isArray(parsed.adminNotifications) ? parsed.adminNotifications : [],
+    };
+  } catch (err) {
+    console.error('Error reading db.json, fallback to fresh structure:', err);
+    return {
+      products: initialProducts,
+      categories: initialCategories,
+      orders: [],
+      messages: [],
+      faqList: initialFAQ,
+      settings: initialSettings,
+      sellers: [],
+      adminSessions: {},
+      orderSequence: 1024,
+      reviews: [],
+      loginHistory: [],
+      productCosts: {},
+      orderCosts: {},
+      luckyCoupon: initialLuckyCoupon,
+      offerBanners: [],
+      offers: [],
+      adminNotifications: [],
+    };
+  }
+}
+
+let saveQueue: Promise<void> = Promise.resolve();
+let lastSavedSerialized = '';
+
+function saveDatabase(database: DatabaseSchema, force = false) {
+  let serialized = '';
+  try {
+    serialized = JSON.stringify(database);
+  } catch (err) {
+    console.error('Failed to serialize db:', err);
+    return;
+  }
+  if (!force && serialized === lastSavedSerialized) {
+    return;
+  }
+  lastSavedSerialized = serialized;
+  const tempFile = `${DB_FILE}.tmp`;
+  saveQueue = saveQueue
+    .then(async () => {
+      await fs.promises.writeFile(tempFile, serialized, 'utf-8');
+      await fs.promises.rename(tempFile, DB_FILE);
+    })
+    .catch((err) => {
+      console.error('Failed to save db.json:', err);
+    });
+}
+
+// In-memory synced state loaded once and written atomically in background queue
+let db = loadDatabase();
+try {
+  lastSavedSerialized = JSON.stringify(db);
+} catch {}
+
+// Connect to Cloud Firestore for cross-container & cross-device real-time sync
+let firestoreDb: any = null;
+try {
+  const firebaseConfigPath = path.join(__dirname, 'firebase-applet-config.json');
+  if (fs.existsSync(firebaseConfigPath)) {
+    const config = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf8'));
+    const firebaseApp = getApps().length === 0 ? initializeApp(config) : getApp();
+    firestoreDb = getFirestore(firebaseApp, config.firestoreDatabaseId || '(default)');
+    console.log('[Server] Successfully connected to Cloud Firestore');
+  }
+} catch (e) {
+  console.warn('[Server] Firestore init note:', e);
+}
+
+let inFlightSyncPromise: Promise<void> | null = null;
+let hasMirroredInitialSessions = false;
+let mutationEpoch = 0;
+let localSyncNonce = '';
+let lastSyncMetaCheckAt = 0;
+let lastFullSyncAt = 0;
+
+const sseClients = new Set<Response>();
+
+function broadcastLiveEvent(reason: string) {
+  if (sseClients.size === 0) return;
+  try {
+    const payload = JSON.stringify({ ...getSyncSignatures(), reason });
+    const msg = `event: sync\ndata: ${payload}\n\n`;
+    for (const client of sseClients) {
+      try {
+        client.write(msg);
+      } catch {
+        sseClients.delete(client);
+      }
+    }
+  } catch {}
+}
+
+async function bumpSyncMeta(reason: string): Promise<void> {
+  mutationEpoch += 1;
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  localSyncNonce = nonce;
+  lastSyncMetaCheckAt = Date.now();
+  lastFullSyncAt = Date.now();
+  broadcastLiveEvent(reason);
+  if (firestoreDb) {
+    try {
+      await Promise.race([
+        setDoc(
+          doc(firestoreDb, 'settings', 'sync_meta'),
+          { nonce, updatedAt: new Date().toISOString(), reason },
+          { merge: true }
+        ).catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 1200)),
+      ]);
+    } catch {}
+  }
+}
+
+async function syncWithFirestore(): Promise<void> {
+  if (!firestoreDb) return;
+  if (inFlightSyncPromise) {
+    await inFlightSyncPromise;
+    return;
+  }
+  inFlightSyncPromise = (async () => {
+    const startEpoch = mutationEpoch;
+    try {
+      // 1. Run independent Cloud Firestore collection & settings reads in PARALLEL
+      const [
+        settingsRes,
+        syncMetaRes,
+        productsRes,
+        ordersRes,
+        reviewsRes,
+        categoriesRes,
+        faqRes,
+        messagesRes,
+        sellersRes,
+        luckyPubRes,
+        luckySecRes,
+        bannersRes,
+        offersRes,
+        notificationsRes,
+      ] = await Promise.allSettled([
+        getDoc(doc(firestoreDb, 'settings', 'general')),
+        getDoc(doc(firestoreDb, 'settings', 'sync_meta')),
+        getDocs(collection(firestoreDb, 'products')),
+        getDocs(collection(firestoreDb, 'orders')),
+        getDocs(collection(firestoreDb, 'reviews')),
+        getDocs(collection(firestoreDb, 'categories')),
+        getDocs(collection(firestoreDb, 'faq')),
+        getDocs(collection(firestoreDb, 'messages')),
+        getDocs(collection(firestoreDb, 'sellers')),
+        getDoc(doc(firestoreDb, 'lucky_coupons', 'current')),
+        getDoc(doc(firestoreDb, 'admin_lucky_secrets', 'current')),
+        getDocs(collection(firestoreDb, 'offer_banners')),
+        getDocs(collection(firestoreDb, 'offers')),
+        getDocs(collection(firestoreDb, 'admin_notifications')),
+      ]);
+
+      // If a write mutation happened while Firestore reads were in-flight, abort overwriting in-memory state with older snapshot
+      if (mutationEpoch !== startEpoch) {
+        return;
+      }
+      if (syncMetaRes.status === 'fulfilled' && syncMetaRes.value.exists()) {
+        const metaNonce = syncMetaRes.value.data()?.nonce;
+        if (typeof metaNonce === 'string' && metaNonce) {
+          localSyncNonce = metaNonce;
+        }
+      }
+      lastFullSyncAt = Date.now();
+
+      let productsSeeded = false;
+      let categoriesSeeded = false;
+      let faqSeeded = false;
+      let luckySeeded = false;
+      let offerBannersSeeded = false;
+      let offersSeeded = false;
+
+      if (settingsRes.status === 'fulfilled' && settingsRes.value.exists()) {
+        const remoteSettings = settingsRes.value.data();
+        if (remoteSettings) {
+          productsSeeded = Boolean(remoteSettings.productsSeeded);
+          categoriesSeeded = Boolean(remoteSettings.categoriesSeeded);
+          faqSeeded = Boolean(remoteSettings.faqSeeded);
+          luckySeeded = Boolean(remoteSettings.luckySeeded);
+          offerBannersSeeded = Boolean(remoteSettings.offerBannersSeeded);
+          offersSeeded = Boolean(remoteSettings.offersSeeded);
+          db.settings = { ...db.settings, ...remoteSettings };
+        }
+      }
+
+    // 2. Products + private admin_product_costs in parallel
+    if (productsRes.status === 'fulfilled') {
+      const remoteProds: any[] = [];
+      productsRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.nameBn) remoteProds.push(stripCostFields({ ...data, id: d.id }));
+      });
+      if (remoteProds.length > 0) {
+        remoteProds.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        db.products = remoteProds;
+        if (!productsSeeded) {
+          setDoc(doc(firestoreDb, 'settings', 'general'), { productsSeeded: true }, { merge: true }).catch(() => {});
+        }
+      } else if (productsSeeded) {
+        db.products = [];
+      }
+
+      if (db.products.length > 0) {
+        await Promise.allSettled(
+          db.products.map(async (prod) => {
+            const costSnap = await getDoc(doc(firestoreDb, 'admin_product_costs', String(prod.id)));
+            if (costSnap.exists()) {
+              const costData = costSnap.data();
+              if (typeof costData?.purchasePrice === 'number') {
+                db.productCosts[String(prod.id)] = costData.purchasePrice;
+              }
+            }
+          })
+        );
+      }
+    }
+
+    // 3. Orders + private admin_order_costs in parallel
+    if (ordersRes.status === 'fulfilled') {
+      const remoteOrders: any[] = [];
+      ordersRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && (data.customerName || data.id)) remoteOrders.push({ ...data, id: data.id || `#${d.id}` });
+      });
+      remoteOrders.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.orders = remoteOrders;
+
+      if (db.orders.length > 0) {
+        await Promise.allSettled(
+          db.orders.map(async (ord) => {
+            const cleanOrderId = String(ord.id || '').replace(/^#/, '');
+            if (!cleanOrderId) return;
+            const costSnap = await getDoc(doc(firestoreDb, 'admin_order_costs', cleanOrderId));
+            if (costSnap.exists()) {
+              const cData = costSnap.data();
+              if (typeof cData?.totalCost === 'number') {
+                db.orderCosts[cleanOrderId] = {
+                  totalCost: cData.totalCost,
+                  itemCosts: cData.itemCosts || {},
+                };
+              }
+            }
+          })
+        );
+      }
+    }
+
+    // 4. Reviews
+    if (reviewsRes.status === 'fulfilled') {
+      const remoteRev: any[] = [];
+      reviewsRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.customerName) remoteRev.push({ ...data, id: d.id });
+      });
+      remoteRev.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.reviews = remoteRev;
+    }
+
+    // 5. Categories
+    if (categoriesRes.status === 'fulfilled') {
+      const remoteCats: any[] = [];
+      categoriesRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.nameBn) remoteCats.push({ ...data, id: d.id });
+      });
+      if (remoteCats.length > 0) {
+        db.categories = remoteCats;
+        if (!categoriesSeeded) {
+          setDoc(doc(firestoreDb, 'settings', 'general'), { categoriesSeeded: true }, { merge: true }).catch(() => {});
+        }
+      } else if (categoriesSeeded) {
+        db.categories = [];
+      } else if (db.categories.length > 0) {
+        await Promise.allSettled(
+          db.categories.map((cat) =>
+            setDoc(doc(firestoreDb, 'categories', cat.id), sanitizeForFirestore(cat))
+          )
+        );
+        setDoc(doc(firestoreDb, 'settings', 'general'), { categoriesSeeded: true }, { merge: true }).catch(() => {});
+      }
+    }
+
+    // 6. FAQ
+    if (faqRes.status === 'fulfilled') {
+      const remoteFaq: any[] = [];
+      faqRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.question) remoteFaq.push({ ...data, id: d.id });
+      });
+      if (remoteFaq.length > 0) {
+        db.faqList = remoteFaq;
+        if (!faqSeeded) {
+          setDoc(doc(firestoreDb, 'settings', 'general'), { faqSeeded: true }, { merge: true }).catch(() => {});
+        }
+      } else if (faqSeeded) {
+        db.faqList = [];
+      } else if (db.faqList.length > 0) {
+        await Promise.allSettled(
+          db.faqList.map((f) => setDoc(doc(firestoreDb, 'faq', f.id), sanitizeForFirestore(f)))
+        );
+        setDoc(doc(firestoreDb, 'settings', 'general'), { faqSeeded: true }, { merge: true }).catch(() => {});
+      }
+    }
+
+    // 7. Messages
+    if (messagesRes.status === 'fulfilled') {
+      const remoteMsgs: any[] = [];
+      messagesRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.text) remoteMsgs.push({ ...data, id: d.id });
+      });
+      remoteMsgs.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
+      db.messages = remoteMsgs;
+    }
+
+    // 8. Sellers
+    if (sellersRes.status === 'fulfilled' && !sellersRes.value.empty) {
+      const remoteSellers: any[] = [];
+      sellersRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.shopName) remoteSellers.push({ ...data, id: d.id });
+      });
+      db.sellers = remoteSellers;
+    }
+
+    // 9. Lucky Coupon
+    if (luckyPubRes.status === 'fulfilled') {
+      const luckyPublicSnap = luckyPubRes.value;
+      const luckySecretSnap = luckySecRes.status === 'fulfilled' ? luckySecRes.value : null;
+      if (luckyPublicSnap.exists()) {
+        const pub = luckyPublicSnap.data() || {};
+        const sec = luckySecretSnap && luckySecretSnap.exists() ? (luckySecretSnap.data() || {}) : {};
+        db.luckyCoupon = {
+          ...(db.luckyCoupon || initialLuckyCoupon),
+          ...pub,
+          ...(sec.code ? { code: sec.code } : {}),
+          ...(sec.claimToken !== undefined ? { claimToken: sec.claimToken } : {}),
+          ...(sec.claimedByPhone !== undefined ? { claimedByPhone: sec.claimedByPhone } : {}),
+        };
+      } else if (luckySeeded) {
+        db.luckyCoupon = null;
+      } else if (db.luckyCoupon) {
+        await Promise.allSettled([
+          setDoc(
+            doc(firestoreDb, 'lucky_coupons', 'current'),
+            sanitizeForFirestore(stripLuckySecretFields(db.luckyCoupon))
+          ),
+          setDoc(
+            doc(firestoreDb, 'admin_lucky_secrets', 'current'),
+            sanitizeForFirestore({
+              id: db.luckyCoupon.id,
+              code: db.luckyCoupon.code,
+              claimToken: db.luckyCoupon.claimToken || '',
+              claimedByPhone: db.luckyCoupon.claimedByPhone || '',
+            })
+          ),
+          setDoc(doc(firestoreDb, 'settings', 'general'), { luckySeeded: true }, { merge: true }),
+        ]);
+      }
+    }
+
+    // 9b. Offer Banners
+    if (bannersRes.status === 'fulfilled') {
+      const remoteBanners: any[] = [];
+      bannersRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.imageUrl) remoteBanners.push({ ...data, id: d.id });
+      });
+      if (remoteBanners.length > 0 || offerBannersSeeded) {
+        remoteBanners.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+        db.offerBanners = remoteBanners;
+      }
+    }
+
+    // 9c. Offers
+    if (offersRes.status === 'fulfilled') {
+      const remoteOffers: any[] = [];
+      offersRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.title) remoteOffers.push({ ...data, id: d.id });
+      });
+      if (remoteOffers.length > 0 || offersSeeded) {
+        remoteOffers.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+        db.offers = remoteOffers;
+      }
+    }
+
+    // 9d. Admin Notifications
+    if (notificationsRes.status === 'fulfilled') {
+      const remoteNotifs: any[] = [];
+      notificationsRes.value.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.title) remoteNotifs.push({ ...data, id: d.id });
+      });
+      remoteNotifs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.adminNotifications = remoteNotifs.slice(0, 150);
+    }
+
+      // 10. Mirror local admin session tokens ONLY ONCE at server startup (login route writes new tokens directly)
+      if (!hasMirroredInitialSessions) {
+        hasMirroredInitialSessions = true;
+        const entries = Object.entries(db.adminSessions || {});
+        if (entries.length > 0) {
+          await Promise.allSettled(
+            entries
+              .filter(([tok, createdAtMs]) => Boolean(tok) && typeof createdAtMs === 'number')
+              .map(([tok, createdAtMs]) =>
+                setDoc(
+                  doc(firestoreDb, 'admin_sessions', tok),
+                  { token: tok, role: 'super_admin', createdAt: createdAtMs, expiresAt: createdAtMs + 7 * 24 * 3600 * 1000 },
+                  { merge: true }
+                )
+              )
+          );
+        }
+      }
+
+      // Only persists to disk if data actually changed
+      saveDatabase(db);
+    } catch (err) {
+      console.warn('[Server] syncWithFirestore note:', err);
+    } finally {
+      inFlightSyncPromise = null;
+    }
+  })();
+  await inFlightSyncPromise;
+}
+
+let serverListenersStarted = false;
+function startFirestoreRealtimeListeners() {
+  if (!firestoreDb || serverListenersStarted) return;
+  serverListenersStarted = true;
+
+  try {
+    onSnapshot(doc(firestoreDb, 'settings', 'general'), (snap: any) => {
+      if (snap.exists()) {
+        const remoteSettings = snap.data();
+        if (remoteSettings) {
+          db.settings = { ...db.settings, ...remoteSettings };
+          lastFullSyncAt = Date.now();
+          saveDatabase(db);
+          broadcastLiveEvent('settings');
+        }
+      }
+    }, (e: any) => console.warn('[Server] settings onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'products'), (snapshot: any) => {
+      const remoteProds: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.nameBn) remoteProds.push(stripCostFields({ ...data, id: d.id }));
+      });
+      if (remoteProds.length > 0 || (db.settings as any)?.productsSeeded) {
+        remoteProds.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        db.products = remoteProds;
+        lastFullSyncAt = Date.now();
+        saveDatabase(db);
+        broadcastLiveEvent('products');
+      }
+    }, (e: any) => console.warn('[Server] products onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'orders'), (snapshot: any) => {
+      const remoteOrders: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && (data.customerName || data.id)) {
+          remoteOrders.push({ ...data, id: data.id || `#${d.id}` });
+        }
+      });
+      remoteOrders.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.orders = remoteOrders;
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('orders');
+    }, (e: any) => console.warn('[Server] orders onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'categories'), (snapshot: any) => {
+      const remoteCats: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.nameBn) remoteCats.push({ ...data, id: d.id });
+      });
+      if (remoteCats.length > 0 || (db.settings as any)?.categoriesSeeded) {
+        db.categories = remoteCats;
+        lastFullSyncAt = Date.now();
+        saveDatabase(db);
+        broadcastLiveEvent('categories');
+      }
+    }, (e: any) => console.warn('[Server] categories onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'faq'), (snapshot: any) => {
+      const remoteFaq: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.question) remoteFaq.push({ ...data, id: d.id });
+      });
+      if (remoteFaq.length > 0 || (db.settings as any)?.faqSeeded) {
+        db.faqList = remoteFaq;
+        lastFullSyncAt = Date.now();
+        saveDatabase(db);
+        broadcastLiveEvent('faq');
+      }
+    }, (e: any) => console.warn('[Server] faq onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'messages'), (snapshot: any) => {
+      const remoteMsgs: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.text) remoteMsgs.push({ ...data, id: d.id });
+      });
+      remoteMsgs.sort((a, b) => (a.timestamp || '').localeCompare(b.timestamp || ''));
+      db.messages = remoteMsgs;
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('messages');
+    }, (e: any) => console.warn('[Server] messages onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'reviews'), (snapshot: any) => {
+      const remoteRevs: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.customerName) remoteRevs.push({ ...data, id: d.id });
+      });
+      remoteRevs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.reviews = remoteRevs;
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('reviews');
+    }, (e: any) => console.warn('[Server] reviews onSnapshot note:', e?.message));
+
+    onSnapshot(doc(firestoreDb, 'lucky_coupons', 'current'), (snap: any) => {
+      if (snap.exists()) {
+        const pub = snap.data() || {};
+        db.luckyCoupon = {
+          ...(db.luckyCoupon || initialLuckyCoupon),
+          ...pub,
+        };
+        lastFullSyncAt = Date.now();
+        saveDatabase(db);
+        broadcastLiveEvent('lucky_coupon');
+      } else if ((db.settings as any)?.luckySeeded) {
+        db.luckyCoupon = null;
+        lastFullSyncAt = Date.now();
+        saveDatabase(db);
+        broadcastLiveEvent('lucky_coupon');
+      }
+    }, (e: any) => console.warn('[Server] lucky_coupons onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'offer_banners'), (snapshot: any) => {
+      const remoteBanners: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.imageUrl) remoteBanners.push({ ...data, id: d.id });
+      });
+      remoteBanners.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+      db.offerBanners = remoteBanners;
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('offer_banners');
+    }, (e: any) => console.warn('[Server] offer_banners onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'offers'), (snapshot: any) => {
+      const remoteOffers: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.title) remoteOffers.push({ ...data, id: d.id });
+      });
+      remoteOffers.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+      db.offers = remoteOffers;
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('offers');
+    }, (e: any) => console.warn('[Server] offers onSnapshot note:', e?.message));
+
+    onSnapshot(collection(firestoreDb, 'admin_notifications'), (snapshot: any) => {
+      const remoteNotifs: any[] = [];
+      snapshot.forEach((d: any) => {
+        const data = d.data();
+        if (data && data.title) remoteNotifs.push({ ...data, id: d.id });
+      });
+      remoteNotifs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      db.adminNotifications = remoteNotifs.slice(0, 150);
+      lastFullSyncAt = Date.now();
+      saveDatabase(db);
+      broadcastLiveEvent('admin_notifications');
+    }, (e: any) => console.warn('[Server] admin_notifications onSnapshot note:', e?.message));
+  } catch (err) {
+    console.warn('[Server] startFirestoreRealtimeListeners note:', err);
+  }
+}
+
+let inFlightFreshCheck: Promise<void> | null = null;
+async function ensureFreshFromFirestore(force = false) {
+  if (!firestoreDb) return;
+  const now = Date.now();
+  if (!force && now - lastSyncMetaCheckAt < 2500) return;
+  if (inFlightFreshCheck) {
+    await inFlightFreshCheck;
+    return;
+  }
+  inFlightFreshCheck = (async () => {
+    lastSyncMetaCheckAt = Date.now();
+    try {
+      const metaSnap = await getDoc(doc(firestoreDb, 'settings', 'sync_meta'));
+      const remoteNonce = metaSnap.exists() ? String(metaSnap.data()?.nonce || '') : '';
+      const nonceChanged = Boolean(remoteNonce) && remoteNonce !== localSyncNonce;
+      const stale = Date.now() - lastFullSyncAt > 45000;
+      if (force || nonceChanged || stale) {
+        await syncWithFirestore();
+      }
+    } catch (e) {
+      console.warn('[Server] sync_meta check note:', e);
+    } finally {
+      inFlightFreshCheck = null;
+    }
+  })();
+  await inFlightFreshCheck;
+}
+
+function buildCollectionSig(items: any[], fields: string[]): string {
+  if (!Array.isArray(items) || items.length === 0) return '0';
+  let latest = '';
+  let hash = 0;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it) continue;
+    for (const f of fields) {
+      const v = String(it[f] ?? '');
+      if ((f === 'updatedAt' || f === 'createdAt' || f === 'timestamp') && v > latest) {
+        latest = v;
+      }
+      for (let c = 0; c < v.length; c++) {
+        hash = (hash * 31 + v.charCodeAt(c)) | 0;
+      }
+    }
+  }
+  return `${items.length}:${latest}:${hash >>> 0}`;
+}
+
+function getSyncSignatures() {
+  const s = (db.settings || {}) as Record<string, any>;
+  return {
+    productsSig: buildCollectionSig(db.products, ['id', 'updatedAt', 'salePrice', 'stockQuantity', 'status', 'isAvailable', 'isHidden', 'nameBn']),
+    ordersSig: buildCollectionSig(db.orders, ['id', 'updatedAt', 'status', 'paymentStatus', 'viewedByAdmin']),
+    categoriesSig: buildCollectionSig(db.categories, ['id', 'nameBn']),
+    faqSig: buildCollectionSig(db.faqList, ['id', 'question', 'answer']),
+    messagesSig: buildCollectionSig(db.messages, ['id', 'timestamp']),
+    reviewsSig: buildCollectionSig(db.reviews, ['id', 'createdAt']),
+    bannersSig: buildCollectionSig(db.offerBanners, ['id', 'updatedAt', 'active', 'sortOrder', 'title', 'imageUrl']),
+    offersSig: buildCollectionSig(db.offers, ['id', 'updatedAt', 'active', 'sortOrder', 'offerPrice', 'title']),
+    notificationsSig: buildCollectionSig(db.adminNotifications, ['id', 'read', 'createdAt']),
+    settingsSig: `${String(s.updatedAt || '')}:${String(s.whatsappNumber || '')}:${String(s.flashSale?.enabled ?? '')}:${String(s.offerBannerEnabled ?? '')}:${String(s.coupons?.length ?? 0)}:${String(s.deliveryZone || '')}:${String(s.customDomainUrl || '')}:${String(s.seoSettings?.googleVerificationCode || '')}:${String(s.seoSettings?.title || '')}:${String(s.shortcutDownload?.enabled ?? '')}:${String(s.shortcutDownload?.updatedAt || '')}`,
+    luckySig: db.luckyCoupon ? `${db.luckyCoupon.id}:${db.luckyCoupon.updatedAt}:${db.luckyCoupon.isClaimed}:${db.luckyCoupon.isRedeemed}:${db.luckyCoupon.active}` : 'none',
+    serverTime: new Date().toISOString(),
+  };
+}
+
+// Brute-force Login Protection: Map of IP -> { count, lockedUntil }
+const failedLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
+
+async function startServer() {
+  const app = express();
+  const PORT = parseInt(process.env.PORT || '3000', 10);
+
+  // Sync with Firestore in background then attach real-time onSnapshot listeners!
+  syncWithFirestore()
+    .catch((err) => console.warn('[Server] initial sync note:', err))
+    .finally(() => startFirestoreRealtimeListeners());
+  // Gentle 120s safety parity interval (live changes flow in <200ms via onSnapshot + API mutations)
+  setInterval(() => {
+    syncWithFirestore().catch((err) => console.warn('[Server] sync interval note:', err));
+  }, 120000);
+
+  // Generous limit for product photos and base64 uploads
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+
+  // ===================== DYNAMIC SEO HELPERS & PRIORITY ROUTES =====================
+  const DEFAULT_PUBLIC_BASE_URL =
+    process.env.APP_URL || 'https://ais-pre-5zoo23bjm3zi27f3cqrmhh-538159876968.asia-east1.run.app';
+
+  const getCanonicalSeoBaseUrl = (req: Request) => {
+    const rawCustom = String((db.settings as any)?.customDomainUrl || '').trim().replace(/\/+$/, '');
+    const configuredCustom = rawCustom
+      ? /^https?:\/\//i.test(rawCustom)
+        ? rawCustom
+        : `https://${rawCustom}`
+      : '';
+    if (configuredCustom && /^https?:\/\/[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(configuredCustom)) {
+      try {
+        if (new URL(configuredCustom).pathname === '/') {
+          return configuredCustom;
+        }
+      } catch {
+        // fallback to active host
+      }
+    }
+    const hostProto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+    const hostHeader = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.headers.host;
+    return hostHeader ? `${hostProto}://${hostHeader}` : DEFAULT_PUBLIC_BASE_URL;
+  };
+
+  const escapeHtmlAttr = (val: string) =>
+    String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const escapeHtmlText = (val: string) =>
+    String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const escapeXml = (val: string) =>
+    String(val || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const extractGoogleVerificationToken = (raw: string): string => {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    const contentMatch = trimmed.match(/content\s*=\s*["']([^"']+)["']/i);
+    if (contentMatch && contentMatch[1]) {
+      return contentMatch[1].trim();
+    }
+    return trimmed.replace(/[<>"']/g, '').trim();
+  };
+
+  const getSeoConfigSnapshot = () => {
+    const seo = ((db.settings as any)?.seoSettings || {}) as Record<string, any>;
+    return {
+      title:
+        String(seo.title || '').trim() ||
+        'SUNDARBAN BD | Sundarban BD Online Marketplace | সুন্দরবন বিডি',
+      description:
+        String(seo.description || '').trim() ||
+        'সুন্দরবন বিডি (SUNDARBAN BD) – Sundarban BD Online Marketplace। পাইকগাছা ও খুলনায় দেশি মুরগি, তাজা মাছ, খাঁটি মধু, বেকারি ও গ্রোসারি অর্ডার করুন।',
+      keywords:
+        String(seo.keywords || '').trim() ||
+        'SUNDARBAN BD, Sundarban BD Online Marketplace, সুন্দরবন বিডি, সুন্দরবন বিডি পাইকগাছা, পাইকগাছা অনলাইন শপিং, খুলনা অনলাইন মার্কেট, দেশি মুরগি, তাজা মাছ, খাঁটি মধু',
+      googleVerificationCode: extractGoogleVerificationToken(seo.googleVerificationCode || ''),
+      googleHtmlFileName: String(seo.googleHtmlFileName || '').trim(),
+      googleHtmlFileContent: String(seo.googleHtmlFileContent || '').trim(),
+      indexable: seo.indexable !== false,
+    };
+  };
+
+  const buildDynamicSitemapEntries = (baseUrl: string) => {
+    const today = new Date().toISOString().split('T')[0];
+    const urls: Array<{ loc: string; lastmod: string; changefreq: string; priority: string }> = [
+      { loc: `${baseUrl}/`, lastmod: today, changefreq: 'hourly', priority: '1.0' },
+    ];
+
+    const activeOffersCount = (db.offers || []).filter((o: any) => o && o.active).length;
+    if (activeOffersCount > 0) {
+      urls.push({ loc: `${baseUrl}/?offers=1`, lastmod: today, changefreq: 'daily', priority: '0.9' });
+    }
+
+    for (const cat of db.categories || []) {
+      if (!cat?.nameBn) continue;
+      urls.push({
+        loc: `${baseUrl}/?category=${encodeURIComponent(cat.nameBn)}`,
+        lastmod: today,
+        changefreq: 'daily',
+        priority: '0.85',
+      });
+    }
+
+    const visibleProds = (db.products || []).filter((p: any) => p && p.status !== 'draft' && !p.isHidden);
+    for (const prod of visibleProds) {
+      const prodDate = String(prod.updatedAt || prod.createdAt || '').split('T')[0] || today;
+      urls.push({
+        loc: `${baseUrl}/?product=${encodeURIComponent(prod.id)}`,
+        lastmod: prodDate,
+        changefreq: 'daily',
+        priority: '0.8',
+      });
+    }
+
+    return urls;
+  };
+
+  const injectDynamicSeoHtml = (html: string, req: Request): string => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const seo = getSeoConfigSnapshot();
+    const logoUrlRaw = String((db.settings as any)?.logoUrl || '/logo.png').trim();
+    const absoluteLogoUrl = /^https?:\/\//i.test(logoUrlRaw)
+      ? logoUrlRaw
+      : `${baseUrl}${logoUrlRaw.startsWith('/') ? '' : '/'}${logoUrlRaw}`;
+
+    const requestPath = req.path && req.path !== '/index.html' ? req.path : '/';
+    const canonicalUrl = `${baseUrl}${requestPath === '/' ? '/' : requestPath}`;
+    const robotsDirective = seo.indexable
+      ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+      : 'noindex, nofollow';
+
+    let out = html.replace(
+      /https:\/\/ais-pre-5zoo23bjm3zi27f3cqrmhh-538159876968\.asia-east1\.run\.app/g,
+      baseUrl
+    );
+    out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlText(seo.title)}</title>`);
+    out = out.replace(
+      /<meta\s+name=["']description["'][\s\S]*?\/?>/i,
+      `<meta name="description" content="${escapeHtmlAttr(seo.description)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']keywords["'][\s\S]*?\/?>/i,
+      `<meta name="keywords" content="${escapeHtmlAttr(seo.keywords)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']robots["'][\s\S]*?\/?>/i,
+      `<meta name="robots" content="${robotsDirective}" />`
+    );
+    out = out.replace(
+      /<link\s+rel=["']canonical["'][\s\S]*?\/?>/i,
+      `<link rel="canonical" href="${escapeHtmlAttr(canonicalUrl)}" />`
+    );
+    out = out.replace(
+      /<meta\s+property=["']og:url["'][\s\S]*?\/?>/i,
+      `<meta property="og:url" content="${escapeHtmlAttr(canonicalUrl)}" />`
+    );
+    out = out.replace(
+      /<meta\s+property=["']og:title["'][\s\S]*?\/?>/i,
+      `<meta property="og:title" content="${escapeHtmlAttr(seo.title)}" />`
+    );
+    out = out.replace(
+      /<meta\s+property=["']og:description["'][\s\S]*?\/?>/i,
+      `<meta property="og:description" content="${escapeHtmlAttr(seo.description)}" />`
+    );
+    out = out.replace(
+      /<meta\s+property=["']og:image["'][\s\S]*?\/?>/i,
+      `<meta property="og:image" content="${escapeHtmlAttr(absoluteLogoUrl)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']twitter:title["'][\s\S]*?\/?>/i,
+      `<meta name="twitter:title" content="${escapeHtmlAttr(seo.title)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']twitter:description["'][\s\S]*?\/?>/i,
+      `<meta name="twitter:description" content="${escapeHtmlAttr(seo.description)}" />`
+    );
+    const brandTitle = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
+    out = out.replace(
+      /<meta\s+name=["']application-name["'][\s\S]*?\/?>/i,
+      `<meta name="application-name" content="${escapeHtmlAttr(brandTitle)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']apple-mobile-web-app-title["'][\s\S]*?\/?>/i,
+      `<meta name="apple-mobile-web-app-title" content="${escapeHtmlAttr(brandTitle)}" />`
+    );
+    out = out.replace(
+      /<meta\s+name=["']twitter:image["'][\s\S]*?\/?>/i,
+      `<meta name="twitter:image" content="${escapeHtmlAttr(absoluteLogoUrl)}" />`
+    );
+
+    const verificationTag = seo.googleVerificationCode
+      ? `<meta name="google-site-verification" content="${escapeHtmlAttr(seo.googleVerificationCode)}" />`
+      : '';
+    if (out.includes('<!--GOOGLE_VERIFICATION_META-->')) {
+      out = out.replace('<!--GOOGLE_VERIFICATION_META-->', verificationTag);
+    } else if (verificationTag) {
+      out = out.replace('</head>', `  ${verificationTag}\n  </head>`);
+    }
+
+    return out;
+  };
+
+  // Serve dynamic robots.txt, sitemap.xml & Google verification file BEFORE express.static
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const seo = getSeoConfigSnapshot();
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=300');
+    if (!seo.indexable) {
+      return res.send(`User-agent: *\nDisallow: /\n`);
+    }
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const entries = buildDynamicSitemapEntries(baseUrl);
+    const xmlUrls = entries
+      .map(
+        (u) => `  <url>
+    <loc>${escapeXml(u.loc)}</loc>
+    <lastmod>${escapeXml(u.lastmod)}</lastmod>
+    <changefreq>${escapeXml(u.changefreq)}</changefreq>
+    <priority>${escapeXml(u.priority)}</priority>
+  </url>`
+      )
+      .join('\n');
+
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=300');
+    res.send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xmlUrls}\n</urlset>\n`);
+  });
+
+  app.get(/^\/(google[a-zA-Z0-9_-]{6,64}\.html)$/, (req: Request, res: Response, next: () => void) => {
+    const requestedFile = String(req.params[0] || '').trim();
+    const seo = getSeoConfigSnapshot();
+    if (
+      seo.googleHtmlFileName &&
+      seo.googleHtmlFileName.toLowerCase() === requestedFile.toLowerCase()
+    ) {
+      const content =
+        seo.googleHtmlFileContent || `google-site-verification: ${seo.googleHtmlFileName}`;
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).send(content);
+    }
+    return next();
+  });
+
+  // Dynamic Web App Manifest synced with live brandName, tagline & logoUrl
+  app.get(['/manifest.json', '/manifest.webmanifest'], (_req: Request, res: Response) => {
+    const brandName = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
+    const tagline = String((db.settings as any)?.tagline || 'বাংলাদেশের অনলাইন মার্কেটপ্লেস').trim();
+    const customLogo = String((db.settings as any)?.logoUrl || '').trim();
+    const hasCustomPng =
+      Boolean(customLogo) &&
+      customLogo !== '/logo.png' &&
+      /^(\/|https?:\/\/|data:image\/(png|jpeg|webp))/i.test(customLogo) &&
+      !/\.svg(\?|$)/i.test(customLogo);
+
+    const icons: Array<{ src: string; sizes: string; type: string; purpose: string }> = [
+      { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-512x512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ];
+
+    if (hasCustomPng) {
+      icons.unshift({
+        src: customLogo,
+        sizes: '512x512',
+        type: 'image/png',
+        purpose: 'any',
+      });
+    }
+
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=300');
+    res.status(200).json({
+      id: '/',
+      name: `${brandName} — ${tagline}`,
+      short_name: brandName,
+      description:
+        String((db.settings as any)?.seoSettings?.description || '').trim() ||
+        'পাইকগাছা ও বাংলাদেশের বিশ্বস্ত অনলাইন মার্কেটপ্লেস। ঘরে বসে বাজার করুন।',
+      theme_color: '#064e3b',
+      background_color: '#ffffff',
+      display: 'standalone',
+      orientation: 'portrait',
+      start_url: '/',
+      scope: '/',
+      lang: 'bn',
+      icons,
+    });
+  });
+
+  app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', index: false }));
+
+  // CORS, Cache-Control & Gzip Compression for all /api endpoints
+  app.use('/api', (req: Request, res: Response, next: () => void) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (acceptEncoding.includes('gzip')) {
+      const origJson = res.json.bind(res);
+      res.json = ((body: any) => {
+        try {
+          const jsonStr = JSON.stringify(body);
+          if (jsonStr && jsonStr.length > 1024 && !res.headersSent) {
+            zlib.gzip(Buffer.from(jsonStr, 'utf-8'), (err, gz) => {
+              if (err || res.headersSent) {
+                return origJson(body);
+              }
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.setHeader('Content-Encoding', 'gzip');
+              res.setHeader('Vary', 'Accept-Encoding');
+              res.setHeader('Content-Length', String(gz.length));
+              res.send(gz);
+            });
+            return res;
+          }
+        } catch {}
+        return origJson(body);
+      }) as typeof res.json;
+    }
+
+    next();
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.status(200).json({ ok: true, service: 'sundarban-bd', uptime: Math.round(process.uptime()) });
+  });
+
+  // Helper middleware to check Admin auth (reads from in-memory db first for <1ms check!)
+  const verifyAdminSessionToken = async (token?: string | null): Promise<boolean> => {
+    if (!token || typeof token !== 'string') return false;
+    if (db.adminSessions[token]) return true;
+    if (firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'admin_sessions', token));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (!data?.expiresAt || data.expiresAt > Date.now()) {
+            db.adminSessions[token] = data?.createdAt || Date.now();
+            saveDatabase(db);
+            return true;
+          }
+        }
+      } catch (e) {
+        console.warn('Firestore session verify note:', e);
+      }
+    }
+    return false;
+  };
+
+  const checkAdminToken = async (req: Request, res: Response, next: () => void) => {
+    const token = req.headers.authorization?.replace('Bearer ', '').trim();
+    const valid = await verifyAdminSessionToken(token);
+    if (!valid) {
+      return res.status(401).json({ error: 'অননুমোদিত প্রবেশ! অনুগ্রহ করে পুনরায় অ্যাডমিন লগইন করুন।' });
+    }
+    next();
+  };
+
+  // ===================== REST API ROUTES =====================
+
+  // Real-time Server-Sent Events stream for instant push (<50ms) across mobile/WebViews even when Firestore WebChannel is throttled
+  app.get('/api/live-events', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    sseClients.add(res);
+    try {
+      res.write(`event: sync\ndata: ${JSON.stringify({ ...getSyncSignatures(), reason: 'connected' })}\n\n`);
+    } catch {}
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        sseClients.delete(res);
+      }
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    });
+  });
+
+  // Ultra-lightweight sync fingerprint (~250 bytes); checks 1-doc sync_meta at most every 2.5s for cross-container freshness
+  app.get('/api/sync-check', async (_req: Request, res: Response) => {
+    await ensureFreshFromFirestore();
+    res.json(getSyncSignatures());
+  });
+
+  // Central sync endpoint for all devices (public-safe: strips adminPassword, purchase prices & lucky coupon secret code)
+  app.get('/api/data', async (_req: Request, res: Response) => {
+    await ensureFreshFromFirestore();
+    const { adminPassword: _hiddenPw, ...rawPublicSettings } = (db.settings || {}) as any;
+    const publicSettings = {
+      ...rawPublicSettings,
+      customDomainUrl: rawPublicSettings.customDomainUrl || 'https://tinyurl.com/Sundarbanbd',
+    };
+    res.json({
+      products: (db.products || []).map(stripCostFields),
+      categories: db.categories,
+      orders: db.orders,
+      messages: db.messages,
+      faqList: db.faqList,
+      settings: publicSettings,
+      sellers: db.sellers,
+      reviews: db.reviews || [],
+      luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
+      offerBanners: db.offerBanners || [],
+      offers: db.offers || [],
+      notifications: db.adminNotifications || [],
+      sigs: getSyncSignatures(),
+      serverTime: new Date().toISOString(),
+    });
+  });
+
+  // Admin-only Finance & Cost Data endpoint (Never exposed to shoppers)
+  app.get('/api/admin/finance-data', checkAdminToken, async (_req: Request, res: Response) => {
+    res.json({
+      productCosts: db.productCosts || {},
+      orderCosts: db.orderCosts || {},
+    });
+  });
+
+  // Admin Login with Brute-Force Rate Limiting & Audit History
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    const { password } = req.body;
+    const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+    const userAgent = req.headers['user-agent'] || 'unknown';
+    const now = Date.now();
+
+    // Check if IP is currently locked due to brute force
+    const attemptRecord = failedLoginAttempts.get(clientIp);
+    if (attemptRecord && attemptRecord.lockedUntil > now) {
+      const remainingSec = Math.ceil((attemptRecord.lockedUntil - now) / 1000);
+      const remainingMin = Math.ceil(remainingSec / 60);
+      return res.status(429).json({
+        success: false,
+        error: `নিরাপত্তা সতর্কতা: অতিরিক্ত ভুল পাসওয়ার্ড দেওয়ার কারণে লগইন সাময়িকভাবে ব্লক করা হয়েছে। অনুগ্রহ করে ${remainingMin} মিনিট অপেক্ষা করুন।`,
+        isLocked: true,
+        remainingSec,
+      });
+    }
+
+    const currentAdminPassword = (db.settings as any)?.adminPassword || 'tahatohamunniS123';
+    const isValid = password === currentAdminPassword;
+
+    // Record login audit log
+    const logEntry = {
+      id: `log-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      ip: clientIp,
+      userAgent: userAgent.substring(0, 100),
+      success: isValid,
+      reason: isValid ? 'সফল লগইন' : 'ভুল পাসওয়ার্ড প্রবেশ',
+    };
+
+    db.loginHistory = [logEntry, ...(db.loginHistory || [])].slice(0, 50);
+
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'login_history', logEntry.id), sanitizeForFirestore(logEntry));
+      } catch (e) {}
+    }
+
+    if (isValid) {
+      failedLoginAttempts.delete(clientIp);
+      const token = `sundarban-adm-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      db.adminSessions[token] = now;
+      saveDatabase(db);
+      if (firestoreDb) {
+        try {
+          await setDoc(doc(firestoreDb, 'admin_sessions', token), {
+            token,
+            role: 'super_admin',
+            createdAt: now,
+            expiresAt: now + 7 * 24 * 3600 * 1000,
+          });
+        } catch (e) {}
+      }
+      return res.json({
+        success: true,
+        token,
+        role: 'super_admin',
+        brandName: db.settings.brandName,
+      });
+    } else {
+      const prevCount = attemptRecord ? attemptRecord.count : 0;
+      const newCount = prevCount + 1;
+      const lockedUntil = newCount >= 5 ? now + 5 * 60 * 1000 : 0;
+      failedLoginAttempts.set(clientIp, { count: newCount, lockedUntil });
+      saveDatabase(db);
+
+      if (newCount >= 5) {
+        return res.status(429).json({
+          success: false,
+          error: 'পরপর ৫ বার ভুল পাসওয়ার্ড প্রবেশ করায় নিরাপত্তা সুরক্ষায় লগইন ৫ মিনিটের জন্য লক করা হয়েছে!',
+          isLocked: true,
+          remainingSec: 300,
+        });
+      }
+
+      return res.status(401).json({
+        success: false,
+        error: `ভুল অ্যাডমিন পাসওয়ার্ড! (বাকি সুযোগ: ${5 - newCount} বার)`,
+        remainingAttempts: 5 - newCount,
+      });
+    }
+  });
+
+  // Admin Change Password (Protected)
+  app.post('/api/auth/password', checkAdminToken, async (req: Request, res: Response) => {
+    const { password } = req.body;
+    if (!password || typeof password !== 'string' || password.trim().length < 4) {
+      return res.status(400).json({ success: false, error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+    }
+    db.settings = db.settings || ({} as any);
+    (db.settings as any).adminPassword = password.trim();
+    saveDatabase(db);
+
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { adminPassword: password.trim() }, { merge: true });
+      } catch (e) {
+        console.warn('Firestore password save notice:', e);
+      }
+    }
+    return res.json({ success: true, message: 'পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে।' });
+  });
+
+  // Verify Admin Session
+  app.post('/api/auth/verify', async (req: Request, res: Response) => {
+    const { token } = req.body;
+    const valid = await verifyAdminSessionToken(token);
+    return res.json({ valid });
+  });
+
+  // Admin Login History Audit
+  app.get('/api/auth/login-history', checkAdminToken, async (_req: Request, res: Response) => {
+    if (firestoreDb) {
+      try {
+        const snap = await getDocs(collection(firestoreDb, 'login_history'));
+        if (!snap.empty) {
+          const logs: any[] = [];
+          snap.forEach((d: any) => logs.push({ ...d.data(), id: d.id }));
+          logs.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+          db.loginHistory = logs.slice(0, 50);
+          saveDatabase(db);
+        }
+      } catch (e) {}
+    }
+    res.json(db.loginHistory || []);
+  });
+
+  // Customer Reviews Endpoints
+  app.get('/api/reviews', (req: Request, res: Response) => {
+    const productId = req.query.productId as string;
+    let revs = db.reviews || [];
+    if (productId) {
+      revs = revs.filter((r) => r.productId === productId);
+    }
+    res.json(revs);
+  });
+
+  app.post('/api/reviews', async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { id, productId, productNameBn, customerName, customerPhone, rating, comment, createdAt } = req.body;
+    if (!productId || !customerName || !rating || !comment) {
+      return res.status(400).json({ error: 'প্রয়োজনীয় তথ্য সম্পূর্ণ পূরণ করুন।' });
+    }
+    const numRating = Math.max(1, Math.min(5, parseInt(rating, 10) || 5));
+    if (comment.trim().length < 3) {
+      return res.status(400).json({ error: 'রিভিউ কমপক্ষে ৩ অক্ষরের হতে হবে।' });
+    }
+
+    const revId = (typeof id === 'string' && /^[a-zA-Z0-9_\-.]+$/.test(id))
+      ? id
+      : `rev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+
+    const newReview = {
+      id: revId,
+      productId,
+      productNameBn: productNameBn || '',
+      customerName: customerName.trim(),
+      customerPhone: customerPhone ? customerPhone.trim().replace(/^(\d{5})\d+(\d{2})$/, '$1***$2') : '',
+      rating: numRating,
+      comment: comment.trim(),
+      createdAt: createdAt || new Date().toISOString(),
+      status: 'approved',
+    };
+
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'reviews', newReview.id), sanitizeForFirestore(newReview));
+      } catch (e) {
+        console.warn('Firestore review save notice:', e);
+        return res.status(500).json({ error: 'রিভিউ ক্লাউড ডাটাবেজে সংরক্ষণ করা যায়নি।' });
+      }
+    }
+
+    db.reviews = [newReview, ...(db.reviews || []).filter((r) => r.id !== newReview.id)];
+    saveDatabase(db);
+    await bumpSyncMeta('review_create');
+
+    res.status(201).json(newReview);
+  });
+
+  app.delete('/api/reviews/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'Review ID is required' });
+    }
+
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'reviews', id));
+      } catch (e) {
+        console.error('Firestore review delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে রিভিউ মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+
+    db.reviews = (db.reviews || []).filter((r) => String(r.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('review_delete');
+
+    res.json({ success: true, message: 'রিভিউ সফলভাবে মুছে ফেলা হয়েছে।', reviews: db.reviews });
+  });
+
+  // Products CRUD (Protected Admin Operations)
+  app.get('/api/products', (_req: Request, res: Response) => {
+    res.json((db.products || []).map(stripCostFields));
+  });
+
+  app.post('/api/products', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const rawProduct = req.body || {};
+    if (!rawProduct.nameBn && !rawProduct.nameEn) {
+      return res.status(400).json({ error: 'Product name is required' });
+    }
+    const rawPurchasePrice = rawProduct.purchasePrice;
+    const hasPurchasePrice =
+      rawPurchasePrice !== undefined &&
+      rawPurchasePrice !== null &&
+      rawPurchasePrice !== '' &&
+      !Number.isNaN(Number(rawPurchasePrice));
+
+    const cleanBody = stripCostFields(rawProduct);
+    const normalizeStringArray = (val: unknown): string[] =>
+      Array.isArray(val)
+        ? val.map((v) => String(v).trim()).filter(Boolean)
+        : typeof val === 'string'
+        ? val.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+    const newProduct = {
+      ...cleanBody,
+      id: cleanBody.id || `prod-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      nameBn: cleanBody.nameBn || cleanBody.nameEn,
+      nameEn: cleanBody.nameEn || cleanBody.nameBn,
+      createdAt: cleanBody.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: cleanBody.status || 'published',
+      isAvailable: cleanBody.isAvailable !== false,
+      isHidden: Boolean(cleanBody.isHidden),
+      sizes: normalizeStringArray(cleanBody.sizes),
+      colors: normalizeStringArray(cleanBody.colors),
+      stockQuantity: Number(cleanBody.stockQuantity) || 0,
+      regularPrice: Number(cleanBody.regularPrice) || 0,
+      salePrice: Number(cleanBody.salePrice) || Number(cleanBody.regularPrice) || 0,
+      images: Array.isArray(cleanBody.images) && cleanBody.images.length > 0 && cleanBody.images[0] ? cleanBody.images : [
+        '/images/white-biscuits.png'
+      ],
+      unit: cleanBody.unit || 'Piece',
+    };
+
+    if (firestoreDb) {
+      try {
+        const prodRef = doc(firestoreDb, 'products', String(newProduct.id));
+        await setDoc(prodRef, sanitizeForFirestore(newProduct), { merge: true });
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { productsSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore prod post err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে পণ্য সংরক্ষণ করা যায়নি।' });
+      }
+    }
+
+    if (hasPurchasePrice) {
+      const costVal = Math.max(0, Number(rawPurchasePrice) || 0);
+      db.productCosts[String(newProduct.id)] = costVal;
+      if (firestoreDb) {
+        await setDoc(
+          doc(firestoreDb, 'admin_product_costs', String(newProduct.id)),
+          sanitizeForFirestore({ productId: String(newProduct.id), purchasePrice: costVal, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+
+    const existingIdx = db.products.findIndex((p) => String(p.id).trim() === String(newProduct.id).trim());
+    if (existingIdx !== -1) {
+      db.products[existingIdx] = stripCostFields({ ...db.products[existingIdx], ...newProduct });
+    } else {
+      db.products.unshift(stripCostFields(newProduct));
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('product_create');
+
+    res.status(201).json(newProduct);
+  });
+
+  app.put('/api/products/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    const rawPurchasePrice = req.body?.purchasePrice;
+    const hasPurchasePrice =
+      rawPurchasePrice !== undefined &&
+      rawPurchasePrice !== null &&
+      rawPurchasePrice !== '' &&
+      !Number.isNaN(Number(rawPurchasePrice));
+
+    const cleanBody = stripCostFields(req.body || {});
+    const normalizeStringArray = (val: unknown): string[] =>
+      Array.isArray(val)
+        ? val.map((v) => String(v).trim()).filter(Boolean)
+        : typeof val === 'string'
+        ? val.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    const index = db.products.findIndex((p) => String(p.id).trim() === id);
+    const updatedProduct = index === -1
+      ? stripCostFields({
+          ...cleanBody,
+          id,
+          updatedAt: new Date().toISOString(),
+          isHidden: Boolean(cleanBody.isHidden),
+          ...(cleanBody.sizes !== undefined ? { sizes: normalizeStringArray(cleanBody.sizes) } : {}),
+          ...(cleanBody.colors !== undefined ? { colors: normalizeStringArray(cleanBody.colors) } : {}),
+          stockQuantity: Number(cleanBody.stockQuantity) || 0,
+          regularPrice: Number(cleanBody.regularPrice) || 0,
+          salePrice: Number(cleanBody.salePrice ?? cleanBody.regularPrice) || 0,
+        })
+      : stripCostFields({
+          ...db.products[index],
+          ...cleanBody,
+          id,
+          updatedAt: new Date().toISOString(),
+          isHidden: cleanBody.isHidden !== undefined ? Boolean(cleanBody.isHidden) : Boolean(db.products[index].isHidden),
+          sizes: cleanBody.sizes !== undefined ? normalizeStringArray(cleanBody.sizes) : (db.products[index].sizes || []),
+          colors: cleanBody.colors !== undefined ? normalizeStringArray(cleanBody.colors) : (db.products[index].colors || []),
+          stockQuantity: Number(cleanBody.stockQuantity ?? db.products[index].stockQuantity) || 0,
+          regularPrice: Number(cleanBody.regularPrice ?? db.products[index].regularPrice) || 0,
+          salePrice: Number(cleanBody.salePrice ?? db.products[index].salePrice) || 0,
+        });
+
+    if (firestoreDb) {
+      try {
+        const prodRef = doc(firestoreDb, 'products', id);
+        await setDoc(prodRef, sanitizeForFirestore(updatedProduct), { merge: true });
+      } catch (e) {
+        console.error('Firestore prod put err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে পণ্য আপডেট করা যায়নি।' });
+      }
+    }
+
+    if (hasPurchasePrice) {
+      const costVal = Math.max(0, Number(rawPurchasePrice) || 0);
+      db.productCosts[id] = costVal;
+      if (firestoreDb) {
+        await setDoc(
+          doc(firestoreDb, 'admin_product_costs', id),
+          sanitizeForFirestore({ productId: id, purchasePrice: costVal, updatedAt: new Date().toISOString() }),
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+
+    if (index === -1) {
+      db.products.unshift(updatedProduct);
+    } else {
+      db.products[index] = updatedProduct;
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('product_update');
+
+    res.json(updatedProduct);
+  });
+
+  app.delete('/api/products/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'Product ID is required' });
+    }
+
+    if (firestoreDb) {
+      try {
+        const prodRef = doc(firestoreDb, 'products', id);
+        await deleteDoc(prodRef);
+        await deleteDoc(doc(firestoreDb, 'admin_product_costs', id)).catch(() => {});
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { productsSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore prod delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে পণ্য মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+
+    delete db.productCosts[id];
+    db.products = db.products.filter((p) => String(p.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('product_delete');
+
+    res.json({ success: true, message: 'পণ্য সফলভাবে মুছে ফেলা হয়েছে', products: db.products.map(stripCostFields) });
+  });
+
+  // Categories CRUD (Protected Admin Operations)
+  app.get('/api/categories', (_req: Request, res: Response) => {
+    res.json(db.categories);
+  });
+
+  app.post('/api/categories', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { nameBn, nameEn, icon, description } = req.body;
+    if (!nameBn) {
+      return res.status(400).json({ error: 'Category name is required' });
+    }
+    const newCategory = {
+      id: `cat-${Date.now()}`,
+      nameBn,
+      nameEn: nameEn || nameBn,
+      icon: icon || 'Box',
+      description: description || '',
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'categories', newCategory.id), sanitizeForFirestore(newCategory));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { categoriesSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore category create err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে ক্যাটাগরি সংরক্ষণ করা যায়নি।' });
+      }
+    }
+    db.categories.push(newCategory);
+    saveDatabase(db);
+    await bumpSyncMeta('category_create');
+    res.status(201).json(newCategory);
+  });
+
+  app.delete('/api/categories/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'Category ID is required' });
+    }
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'categories', id));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { categoriesSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore category delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে ক্যাটাগরি মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.categories = db.categories.filter((c) => String(c.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('category_delete');
+    res.json({ success: true, categories: db.categories });
+  });
+
+  // Orders CRUD
+  app.get('/api/orders', async (_req: Request, res: Response) => {
+    await ensureFreshFromFirestore();
+    res.json(db.orders);
+  });
+
+  app.post('/api/orders', async (req: Request, res: Response) => {
+    const { luckyClaimToken: submittedLuckyToken, ...orderData } = req.body || {};
+
+    // Duplicate-order guard (by idempotencyKey OR identical mobile + total + items within 15 seconds)
+    const rawKey = typeof orderData.idempotencyKey === 'string' ? orderData.idempotencyKey.trim() : '';
+    const cleanedMobile = String(orderData.mobileNumber || '').replace(/\D/g, '');
+    const submittedGrandTotal = Number(orderData.grandTotal ?? orderData.totalAmount ?? 0);
+    const itemsFingerprint = Array.isArray(orderData.items)
+      ? orderData.items.map((it: any) => `${it.productId}:${it.quantity}:${it.selectedSize || ''}:${it.selectedColor || ''}`).join('|')
+      : '';
+    const nowMs = Date.now();
+    const duplicateOrder = (db.orders || []).find((existing: any) => {
+      if (rawKey && existing.idempotencyKey && existing.idempotencyKey === rawKey) return true;
+      const existingMobile = String(existing.mobileNumber || '').replace(/\D/g, '');
+      const createdMs = existing.createdAt ? new Date(existing.createdAt).getTime() : 0;
+      if (
+        cleanedMobile &&
+        existingMobile === cleanedMobile &&
+        Number(existing.grandTotal || 0) === submittedGrandTotal &&
+        nowMs - createdMs >= 0 &&
+        nowMs - createdMs <= 15000
+      ) {
+        const existingFp = Array.isArray(existing.items)
+          ? existing.items.map((it: any) => `${it.productId}:${it.quantity}:${it.selectedSize || ''}:${it.selectedColor || ''}`).join('|')
+          : '';
+        if (existingFp === itemsFingerprint) return true;
+      }
+      return false;
+    });
+    if (duplicateOrder) {
+      return res.status(200).json(duplicateOrder);
+    }
+
+    mutationEpoch += 1;
+    db.orderSequence += 1;
+    const orderId = orderData.id || `#SB${db.orderSequence}`;
+    const cleanOrderId = String(orderId).replace(/^#/, '');
+    const timestamp = orderData.createdAt || new Date().toISOString();
+
+    // If winner applied their single-use Lucky Scratch Coupon, validate & redeem atomically
+    if (
+      orderData.couponCode &&
+      db.luckyCoupon &&
+      db.luckyCoupon.code &&
+      String(orderData.couponCode).trim().toUpperCase() === db.luckyCoupon.code.toUpperCase()
+    ) {
+      if (
+        db.luckyCoupon.isClaimed &&
+        !db.luckyCoupon.isRedeemed &&
+        submittedLuckyToken &&
+        submittedLuckyToken === db.luckyCoupon.claimToken
+      ) {
+        db.luckyCoupon.isRedeemed = true;
+        db.luckyCoupon.redeemedOrderId = orderId;
+        db.luckyCoupon.updatedAt = timestamp;
+        if (firestoreDb) {
+          await setDoc(
+            doc(firestoreDb, 'lucky_coupons', 'current'),
+            sanitizeForFirestore(stripLuckySecretFields(db.luckyCoupon)),
+            { merge: true }
+          ).catch((e) => console.warn('Lucky coupon redeem firestore notice:', e));
+        }
+      }
+    }
+
+    const sanitizedItems = Array.isArray(orderData.items)
+      ? orderData.items.map((item: any) => {
+          let resolvedImage = '';
+          if (item?.image && typeof item.image === 'string') {
+            if (!item.image.startsWith('data:image') || item.image.length <= 45000) {
+              resolvedImage = item.image;
+            }
+          }
+          if (!resolvedImage && item?.productId) {
+            const matchedProd = (db.products || []).find((p: any) => p.id === item.productId);
+            const fallbackImg = matchedProd?.images?.[0];
+            if (typeof fallbackImg === 'string' && (!fallbackImg.startsWith('data:image') || fallbackImg.length <= 45000)) {
+              resolvedImage = fallbackImg;
+            }
+          }
+          return {
+            ...item,
+            image: resolvedImage,
+            ...(item.selectedSize ? { selectedSize: String(item.selectedSize).trim() } : {}),
+            ...(item.selectedColor ? { selectedColor: String(item.selectedColor).trim() } : {}),
+          };
+        })
+      : [];
+
+    const normalizedCustomerName =
+      typeof orderData.customerName === 'string' && orderData.customerName.trim()
+        ? orderData.customerName.trim().slice(0, 250)
+        : 'সম্মানিত ক্রেতা';
+    const rawGrandTotal = Number(orderData.grandTotal ?? orderData.totalAmount ?? 0);
+    const normalizedGrandTotal = Number.isFinite(rawGrandTotal) && rawGrandTotal >= 0 ? rawGrandTotal : 0;
+
+    const newOrder = {
+      ...orderData,
+      id: orderId,
+      customerName: normalizedCustomerName,
+      grandTotal: normalizedGrandTotal,
+      items: sanitizedItems,
+      transactionId: typeof orderData.transactionId === 'string' ? orderData.transactionId.trim().toUpperCase() : '',
+      paymentSenderNumber: typeof orderData.paymentSenderNumber === 'string' ? orderData.paymentSenderNumber.trim() : '',
+      status: 'Pending',
+      paymentStatus: 'Pending',
+      viewedByAdmin: false,
+      ...(rawKey ? { idempotencyKey: rawKey } : {}),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      statusHistory: [
+        {
+          status: 'Pending',
+          timestamp,
+          note: 'অর্ডারটি সফলভাবে জমা হয়েছে। অ্যাডমিন পর্যালোচনায় রয়েছে।',
+        },
+      ],
+    };
+
+    if (firestoreDb) {
+      try {
+        const orderRef = doc(firestoreDb, 'orders', cleanOrderId);
+        await setDoc(orderRef, sanitizeForFirestore(newOrder), { merge: true });
+      } catch (e) {
+        console.error('Firestore order post err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে অর্ডার সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।' });
+      }
+    }
+
+    // Create instant Admin Notification for this order
+    const orderNotif = {
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'order',
+      title: `🔔 নতুন অর্ডার ${orderId}`,
+      message: `${normalizedCustomerName} (${orderData.mobileNumber || ''}) — ৳${normalizedGrandTotal} (${sanitizedItems.map((i: any) => `${i.productNameBn}×${i.quantity}`).join(', ')})`,
+      orderId,
+      read: false,
+      createdAt: timestamp,
+    };
+    db.adminNotifications = [orderNotif, ...(db.adminNotifications || [])].slice(0, 150);
+    if (firestoreDb) {
+      setDoc(doc(firestoreDb, 'admin_notifications', orderNotif.id), sanitizeForFirestore(orderNotif)).catch(() => {});
+    }
+
+    // Snapshot purchase cost privately for admin profit reports & auto-deduct stock
+    let totalCost = 0;
+    const itemCosts: Record<string, number> = {};
+    if (Array.isArray(sanitizedItems)) {
+      for (const item of sanitizedItems) {
+        const qty = Number(item.quantity) || 1;
+        const unitCost = Number(db.productCosts?.[String(item.productId)] ?? 0);
+        if (unitCost > 0) {
+          itemCosts[String(item.productId)] = unitCost;
+          totalCost += unitCost * qty;
+        }
+        const prod = db.products.find((p) => p.id === item.productId);
+        if (prod && prod.stockQuantity > 0) {
+          prod.stockQuantity = Math.max(0, prod.stockQuantity - qty);
+          if (firestoreDb) {
+            setDoc(doc(firestoreDb, 'products', prod.id), { stockQuantity: prod.stockQuantity, updatedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+          }
+          if (prod.stockQuantity <= 5) {
+            const stockNotif = {
+              id: `notif-stk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              type: 'stock',
+              title: prod.stockQuantity === 0 ? `⚠️ স্টক শেষ: ${prod.nameBn}` : `📉 কম স্টক সতর্কতা: ${prod.nameBn}`,
+              message: `বর্তমান স্টক মাত্র ${prod.stockQuantity} ${prod.unit || 'পিস'} বাকি আছে।`,
+              productId: prod.id,
+              read: false,
+              createdAt: new Date().toISOString(),
+            };
+            db.adminNotifications = [stockNotif, ...(db.adminNotifications || [])].slice(0, 150);
+            if (firestoreDb) {
+              setDoc(doc(firestoreDb, 'admin_notifications', stockNotif.id), sanitizeForFirestore(stockNotif)).catch(() => {});
+            }
+          }
+        }
+      }
+    }
+
+    if (totalCost > 0 || Object.keys(itemCosts).length > 0) {
+      db.orderCosts[cleanOrderId] = { totalCost, itemCosts };
+      if (firestoreDb) {
+        setDoc(
+          doc(firestoreDb, 'admin_order_costs', cleanOrderId),
+          sanitizeForFirestore({ orderId: cleanOrderId, totalCost, itemCosts, updatedAt: timestamp }),
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+
+    db.orders = [newOrder, ...db.orders.filter((o) => String(o.id).replace(/^#/, '') !== cleanOrderId)];
+    saveDatabase(db);
+    await bumpSyncMeta('order_create');
+
+    res.status(201).json(newOrder);
+  });
+
+  // Admin verifies bKash / Nagad / COD payment via TrxID (Protected)
+  app.put('/api/orders/:id/payment', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { paymentStatus, note } = req.body;
+    if (!['Pending', 'Paid', 'Failed'].includes(paymentStatus)) {
+      return res.status(400).json({ error: 'সঠিক পেমেন্ট স্ট্যাটাস নির্বাচন করুন (Paid, Failed, Pending)' });
+    }
+    const rawId = decodeURIComponent(req.params.id || '').trim();
+    const cleanId = rawId.replace(/^#/, '');
+
+    let order = db.orders.find(
+      (o) => o.id === rawId || (o.id || '').replace(/^#/, '') === cleanId
+    );
+    if (!order && firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'orders', cleanId));
+        if (snap.exists()) {
+          const remoteOrder = snap.data();
+          order = { ...remoteOrder, id: remoteOrder.id || `#${snap.id}` };
+          db.orders = [order, ...db.orders.filter((o) => String(o.id).replace(/^#/, '') !== cleanId)];
+        }
+      } catch (e) {
+        console.warn('Firestore payment fetch err:', e);
+      }
+    }
+    if (!order) {
+      return res.status(404).json({ error: 'অর্ডারটি পাওয়া যায়নি।' });
+    }
+
+    const now = new Date().toISOString();
+    order.paymentStatus = paymentStatus;
+    order.updatedAt = now;
+    if (paymentStatus === 'Paid') {
+      order.paymentVerifiedAt = now;
+    }
+    if (!Array.isArray(order.statusHistory)) {
+      order.statusHistory = [];
+    }
+    order.statusHistory.push({
+      status: order.status || 'Pending',
+      timestamp: now,
+      note:
+        note ||
+        (paymentStatus === 'Paid'
+          ? `পেমেন্ট যাচাইকৃত ✓ (${order.paymentMethod}${order.transactionId ? ` TrxID: ${order.transactionId}` : ''})`
+          : paymentStatus === 'Failed'
+          ? `পেমেন্ট অগ্রহণযোগ্য/ব্যর্থ চিহ্নিত (${order.paymentMethod}${order.transactionId ? ` TrxID: ${order.transactionId}` : ''})`
+          : 'পেমেন্ট স্ট্যাটাস পেন্ডিং করা হয়েছে'),
+    });
+
+    if (firestoreDb) {
+      try {
+        const targetCleanId = (order.id || cleanId).replace(/^#/, '');
+        await setDoc(doc(firestoreDb, 'orders', targetCleanId), sanitizeForFirestore(order), { merge: true });
+      } catch (e) {
+        console.error('Firestore payment update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে পেমেন্ট স্ট্যাটাস আপডেট করা যায়নি।' });
+      }
+    }
+
+    saveDatabase(db);
+    await bumpSyncMeta('order_payment');
+    res.json(order);
+  });
+
+  // Admin updates order status (Protected)
+  app.put('/api/orders/:id/status', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { status, cancellationReason, cancellationNotes, paymentStatus } = req.body;
+    const rawId = decodeURIComponent(req.params.id || '').trim();
+    const cleanId = rawId.replace(/^#/, '');
+    const bodyId = (req.body.orderId || '').replace(/^#/, '');
+    const lookupCleanId = cleanId || bodyId;
+
+    let order = db.orders.find(
+      (o) =>
+        o.id === rawId ||
+        (o.id || '').replace(/^#/, '') === cleanId ||
+        (bodyId && (o.id || '').replace(/^#/, '') === bodyId)
+    );
+
+    // Fetch authoritative order from Firestore before deciding it doesn't exist (prevents empty-items overwrite!)
+    if (!order && firestoreDb && lookupCleanId) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'orders', lookupCleanId));
+        if (snap.exists()) {
+          const remoteOrder = snap.data();
+          order = { ...remoteOrder, id: remoteOrder.id || `#${snap.id}` };
+          db.orders = [order, ...db.orders.filter((o) => String(o.id).replace(/^#/, '') !== lookupCleanId)];
+        }
+      } catch (e) {
+        console.warn('Firestore order fetch before status update err:', e);
+      }
+    }
+
+    if (!order) {
+      return res.status(404).json({ error: 'অর্ডারটি খুঁজে পাওয়া যায়নি। পেজ রিফ্রেশ করে আবার চেষ্টা করুন।' });
+    }
+
+    const now = new Date().toISOString();
+    order.status = status || order.status;
+    order.updatedAt = now;
+    order.viewedByAdmin = true;
+    if (paymentStatus) order.paymentStatus = paymentStatus;
+
+    if (status === 'Cancelled') {
+      order.cancellationReason = cancellationReason || 'অ্যাডমিন কর্তৃক বাতিল করা হয়েছে';
+      order.cancellationNotes = cancellationNotes || '';
+    }
+
+    if (!Array.isArray(order.statusHistory)) {
+      order.statusHistory = [];
+    }
+
+    const statusNotes: Record<string, string> = {
+      Confirmed: 'অর্ডারটি অ্যাডমিন কর্তৃক কনফার্ম করা হয়েছে।',
+      Processing: 'পণ্য প্রস্তুত ও প্রসেসিং চলছে।',
+      Packed: 'পণ্য প্যাক করা হয়েছে, শীঘ্রই ডেলিভারির জন্য বের হবে।',
+      'Out for Delivery': 'ডেলিভারি রাইডার আপনার ঠিকানায় রওনা হয়েছে।',
+      Delivered: 'অর্ডার সফলভাবে ডেলিভারি সম্পন্ন হয়েছে। ধন্যবাদ!',
+      Cancelled: `অর্ডার বাতিল: ${cancellationReason || ''} ${cancellationNotes || ''}`,
+      Returned: 'অর্ডারটি রিটার্ন হিসেবে চিহ্নিত হয়েছে।',
+    };
+
+    order.statusHistory.push({
+      status: order.status,
+      timestamp: now,
+      note: statusNotes[order.status] || `স্ট্যাটাস পরিবর্তন: ${order.status}`,
+    });
+
+    // Mark matching notifications as read
+    const targetDisplayId = order.id || `#${lookupCleanId}`;
+    for (const n of db.adminNotifications || []) {
+      if (n.orderId && (n.orderId === targetDisplayId || n.orderId.replace(/^#/, '') === lookupCleanId) && !n.read) {
+        n.read = true;
+        if (firestoreDb) {
+          setDoc(doc(firestoreDb, 'admin_notifications', n.id), { read: true }, { merge: true }).catch(() => {});
+        }
+      }
+    }
+
+    if (firestoreDb) {
+      try {
+        const targetCleanId = (order.id || lookupCleanId).replace(/^#/, '');
+        const orderRef = doc(firestoreDb, 'orders', targetCleanId);
+        await setDoc(orderRef, sanitizeForFirestore(order), { merge: true });
+      } catch (e) {
+        console.error('Firestore order status update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে অর্ডার স্ট্যাটাস আপডেট করা যায়নি।' });
+      }
+    }
+
+    saveDatabase(db);
+    await bumpSyncMeta('order_status');
+    res.json(order);
+  });
+
+  app.put('/api/orders/:id/view', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const rawId = decodeURIComponent(req.params.id || '').trim();
+    const cleanId = rawId.replace(/^#/, '');
+    const order = db.orders.find((o) => o.id === rawId || (o.id || '').replace(/^#/, '') === cleanId);
+    if (!order) {
+      return res.status(404).json({ error: 'অর্ডারটি খুঁজে পাওয়া যায়নি।' });
+    }
+    order.viewedByAdmin = true;
+    order.updatedAt = new Date().toISOString();
+    for (const n of db.adminNotifications || []) {
+      if (n.orderId && (n.orderId === rawId || n.orderId.replace(/^#/, '') === cleanId) && !n.read) {
+        n.read = true;
+        if (firestoreDb) {
+          setDoc(doc(firestoreDb, 'admin_notifications', n.id), { read: true }, { merge: true }).catch(() => {});
+        }
+      }
+    }
+    if (firestoreDb) {
+      await setDoc(doc(firestoreDb, 'orders', cleanId), { viewedByAdmin: true, updatedAt: order.updatedAt }, { merge: true }).catch(() => {});
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('order_view');
+    res.json(order);
+  });
+
+  app.delete('/api/orders/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const rawId = decodeURIComponent(req.params.id || '').trim();
+    const cleanId = rawId.replace(/^#/, '');
+    const beforeCount = db.orders.length;
+
+    if (firestoreDb) {
+      try {
+        const orderRef = doc(firestoreDb, 'orders', cleanId);
+        await deleteDoc(orderRef);
+        await deleteDoc(doc(firestoreDb, 'admin_order_costs', cleanId)).catch(() => {});
+      } catch (e) {
+        console.error('Firestore order delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে অর্ডার মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+
+    delete db.orderCosts[cleanId];
+    db.orders = db.orders.filter(
+      (o) => o.id !== rawId && (o.id || '').replace(/^#/, '') !== cleanId
+    );
+    saveDatabase(db);
+    await bumpSyncMeta('order_delete');
+
+    res.json({ success: true, deleted: beforeCount - db.orders.length, remaining: db.orders.length });
+  });
+
+  // Messages (Direct Live Chat)
+  app.get('/api/messages', (_req: Request, res: Response) => {
+    res.json(db.messages);
+  });
+
+  app.post('/api/messages', async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { sender, customerName, customerPhone, text } = req.body;
+    if (!text || !text.trim()) {
+      return res.status(400).json({ error: 'Message cannot be empty' });
+    }
+    const newMessage = {
+      id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      sender: sender || 'customer',
+      customerName: customerName || 'সাধারণ ক্রেতা',
+      customerPhone: customerPhone || '',
+      text: text.trim(),
+      timestamp: new Date().toISOString(),
+      read: sender === 'admin',
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'messages', newMessage.id), sanitizeForFirestore(newMessage));
+      } catch (e) {
+        console.error('Firestore message post err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে মেসেজ পাঠানো যায়নি।' });
+      }
+    }
+    db.messages.push(newMessage);
+    saveDatabase(db);
+    await bumpSyncMeta('message_create');
+    res.status(201).json(newMessage);
+  });
+
+  app.delete('/api/messages/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'Message ID is required' });
+    }
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'messages', id));
+      } catch (e) {
+        console.error('Firestore message delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে মেসেজ মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.messages = (db.messages || []).filter((m) => String(m.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('message_delete');
+    res.json({ success: true, messages: db.messages });
+  });
+
+  app.delete('/api/messages', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    if (firestoreDb) {
+      try {
+        const msgSnap = await getDocs(collection(firestoreDb, 'messages'));
+        for (const d of msgSnap.docs) {
+          await deleteDoc(doc(firestoreDb, 'messages', d.id));
+        }
+      } catch (e) {
+        console.error('Firestore clear messages err:', e);
+        return res.status(500).json({ error: 'মেসেজ ইনবক্স খালি করতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.messages = [];
+    saveDatabase(db);
+    await bumpSyncMeta('message_clear');
+    res.json({ success: true, messages: [] });
+  });
+
+  // Settings (Protected Admin Update)
+  app.get('/api/settings', (_req: Request, res: Response) => {
+    const { adminPassword: _hiddenPw, ...rawPublicSettings } = (db.settings || {}) as any;
+    res.json({
+      ...rawPublicSettings,
+      customDomainUrl: rawPublicSettings.customDomainUrl || 'https://tinyurl.com/Sundarbanbd',
+    });
+  });
+
+  app.put('/api/settings', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { adminPassword: _ignoredPw, ...safeBody } = req.body || {};
+
+    let remoteExisting: Record<string, any> = {};
+    if (firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'settings', 'general'));
+        if (snap.exists()) {
+          remoteExisting = snap.data() || {};
+        }
+      } catch {}
+    }
+
+    const existingPw = (db.settings as any)?.adminPassword || remoteExisting.adminPassword;
+    db.settings = {
+      ...remoteExisting,
+      ...db.settings,
+      ...safeBody,
+      updatedAt: new Date().toISOString(),
+      ...(existingPw ? { adminPassword: existingPw } : {}),
+    };
+
+    if (firestoreDb) {
+      try {
+        const settingsRef = doc(firestoreDb, 'settings', 'general');
+        await setDoc(settingsRef, sanitizeForFirestore(db.settings), { merge: true });
+      } catch (e) {
+        console.error('Firestore settings put err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে সেটিংস সংরক্ষণ করা যায়নি।' });
+      }
+    }
+
+    saveDatabase(db);
+    await bumpSyncMeta('settings_update');
+    const { adminPassword: _hiddenPw, ...publicSettings } = (db.settings || {}) as any;
+    res.json(publicSettings);
+  });
+
+  // FAQ Manager for AI Shopping Assistant (Protected Admin Operations)
+  app.get('/api/faq', (_req: Request, res: Response) => {
+    res.json(db.faqList);
+  });
+
+  app.post('/api/faq', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { question, answer, category, priority } = req.body;
+    if (!question || !answer) {
+      return res.status(400).json({ error: 'Question and answer are required' });
+    }
+    const newFaq = {
+      id: `faq-${Date.now()}`,
+      question: question.trim(),
+      answer: answer.trim(),
+      category: category || 'General',
+      priority: Number(priority) || 0,
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'faq', newFaq.id), sanitizeForFirestore(newFaq));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { faqSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore faq create err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে প্রশ্নোত্তর সংরক্ষণ করা যায়নি।' });
+      }
+    }
+    db.faqList.push(newFaq);
+    saveDatabase(db);
+    await bumpSyncMeta('faq_create');
+    res.status(201).json(newFaq);
+  });
+
+  app.put('/api/faq/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    let index = db.faqList.findIndex((f) => String(f.id).trim() === id);
+    if (index === -1 && firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'faq', id));
+        if (snap.exists()) {
+          db.faqList.push({ ...snap.data(), id: snap.id });
+          index = db.faqList.length - 1;
+        }
+      } catch {}
+    }
+    if (index === -1) {
+      return res.status(404).json({ error: 'FAQ not found' });
+    }
+    const updatedFaq = {
+      ...db.faqList[index],
+      ...req.body,
+      id,
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'faq', id), sanitizeForFirestore(updatedFaq), { merge: true });
+      } catch (e) {
+        console.error('Firestore faq put err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে প্রশ্নোত্তর আপডেট করা যায়নি।' });
+      }
+    }
+    db.faqList[index] = updatedFaq;
+    saveDatabase(db);
+    await bumpSyncMeta('faq_update');
+    res.json(updatedFaq);
+  });
+
+  app.delete('/api/faq/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'FAQ ID is required' });
+    }
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'faq', id));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { faqSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore faq delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে প্রশ্নোত্তর মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.faqList = db.faqList.filter((f) => String(f.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('faq_delete');
+    res.json({ success: true, faqList: db.faqList });
+  });
+
+  // Lucky Scratch-Off Coupon System (1 Active Coupon, Strict 1 Winner Only, Live Sync)
+  app.get('/api/lucky-coupon', (_req: Request, res: Response) => {
+    res.json({ luckyCoupon: stripLuckySecretFields(db.luckyCoupon) });
+  });
+
+  app.get('/api/admin/lucky-coupon', checkAdminToken, (_req: Request, res: Response) => {
+    res.json({ luckyCoupon: db.luckyCoupon || null });
+  });
+
+  app.post('/api/lucky-coupon/claim', async (req: Request, res: Response) => {
+    const { claimerName, claimerPhone } = req.body || {};
+    const trimmedName = String(claimerName || '').trim();
+    const trimmedPhone = String(claimerPhone || '').trim();
+
+    if (!trimmedName || trimmedName.length < 2) {
+      return res.status(400).json({ won: false, error: 'কুপন পেতে আপনার নাম লিখুন।' });
+    }
+
+    if (!db.luckyCoupon || !db.luckyCoupon.active) {
+      return res.status(404).json({
+        won: false,
+        error: 'এই মুহূর্তে কোনো ভাগ্য কুপন চালু নেই।',
+        luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
+      });
+    }
+
+    // Synchronous atomic check & lock in single-threaded Node event loop before any await!
+    if (db.luckyCoupon.isClaimed) {
+      return res.status(409).json({
+        won: false,
+        alreadyClaimed: true,
+        error: `দুঃখিত! আজকের একমাত্র কুপনটি ইতিমধ্যেই "${db.luckyCoupon.claimedByName || 'অন্য একজন ক্রেতা'}" জিতে নিয়েছেন!`,
+        luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
+      });
+    }
+
+    const now = new Date().toISOString();
+    const claimToken = `lck-${Date.now()}-${Math.random().toString(36).substring(2, 10)}`;
+
+    // Claim lock immediately before awaiting disk/cloud writes
+    db.luckyCoupon = {
+      ...db.luckyCoupon,
+      isClaimed: true,
+      claimedByName: trimmedName,
+      claimedByPhone: trimmedPhone,
+      claimedAt: now,
+      claimToken,
+      updatedAt: now,
+    };
+    saveDatabase(db);
+
+    if (firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'lucky_coupons', 'current'),
+          sanitizeForFirestore(stripLuckySecretFields(db.luckyCoupon))
+        );
+        await setDoc(
+          doc(firestoreDb, 'admin_lucky_secrets', 'current'),
+          sanitizeForFirestore({
+            id: db.luckyCoupon.id,
+            code: db.luckyCoupon.code,
+            claimToken,
+            claimedByPhone: trimmedPhone,
+          })
+        );
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { luckySeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.warn('Firestore lucky claim sync notice:', e);
+      }
+    }
+    await bumpSyncMeta('lucky_claim');
+
+    return res.json({
+      won: true,
+      code: db.luckyCoupon.code,
+      claimToken,
+      luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
+    });
+  });
+
+  app.post('/api/admin/lucky-coupon', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const {
+      title,
+      subtitle,
+      code,
+      discountType,
+      discountValue,
+      minOrder,
+      active,
+      resetRound,
+    } = req.body || {};
+
+    if (!code || !String(code).trim()) {
+      return res.status(400).json({ error: 'কুপন কোড লিখুন।' });
+    }
+    const cleanCode = String(code).trim().toUpperCase();
+    const now = new Date().toISOString();
+    const shouldReset = resetRound !== false || !db.luckyCoupon;
+
+    const nextLucky: LuckyCouponServerRecord = {
+      id: shouldReset ? `lucky-${Date.now()}` : db.luckyCoupon!.id,
+      title: String(title || '🎁 আজকের ভাগ্য কুপন — শুধু ১ জন বিজয়ী!').trim(),
+      subtitle: String(
+        subtitle || 'আঙুল দিয়ে ঘষে দেখুন! সবার আগে যিনি ঘষবেন একমাত্র তিনিই কুপনটি পাবেন।'
+      ).trim(),
+      code: cleanCode,
+      discountType: discountType === 'percentage' ? 'percentage' : 'fixed',
+      discountValue: Math.max(1, Number(discountValue) || 50),
+      minOrder: Math.max(0, Number(minOrder) || 0),
+      active: active !== false,
+      isClaimed: shouldReset ? false : Boolean(db.luckyCoupon?.isClaimed),
+      claimedByName: shouldReset ? '' : db.luckyCoupon?.claimedByName || '',
+      claimedByPhone: shouldReset ? '' : db.luckyCoupon?.claimedByPhone || '',
+      claimedAt: shouldReset ? '' : db.luckyCoupon?.claimedAt || '',
+      claimToken: shouldReset ? '' : db.luckyCoupon?.claimToken || '',
+      isRedeemed: shouldReset ? false : Boolean(db.luckyCoupon?.isRedeemed),
+      redeemedOrderId: shouldReset ? '' : db.luckyCoupon?.redeemedOrderId || '',
+      createdAt: shouldReset ? now : db.luckyCoupon?.createdAt || now,
+      updatedAt: now,
+    };
+
+    db.luckyCoupon = nextLucky;
+    saveDatabase(db);
+
+    if (firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'lucky_coupons', 'current'),
+          sanitizeForFirestore(stripLuckySecretFields(nextLucky))
+        );
+        await setDoc(
+          doc(firestoreDb, 'admin_lucky_secrets', 'current'),
+          sanitizeForFirestore({
+            id: nextLucky.id,
+            code: nextLucky.code,
+            claimToken: nextLucky.claimToken || '',
+            claimedByPhone: nextLucky.claimedByPhone || '',
+          })
+        );
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { luckySeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore lucky save err:', e);
+        return res.status(500).json({ error: 'ভাগ্য কুপন ক্লাউড ডাটাবেজে সংরক্ষণ করা যায়নি।' });
+      }
+    }
+    await bumpSyncMeta('lucky_save');
+
+    res.json({ luckyCoupon: nextLucky });
+  });
+
+  app.delete('/api/admin/lucky-coupon', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'lucky_coupons', 'current'));
+        await deleteDoc(doc(firestoreDb, 'admin_lucky_secrets', 'current')).catch(() => {});
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { luckySeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore lucky delete err:', e);
+        return res.status(500).json({ error: 'ভাগ্য কুপন ক্লাউড ডাটাবেজ থেকে মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.luckyCoupon = null;
+    saveDatabase(db);
+    await bumpSyncMeta('lucky_delete');
+    res.json({ success: true, luckyCoupon: null });
+  });
+
+  // Future Multi-Vendor Seller System
+  app.get('/api/sellers', (_req: Request, res: Response) => {
+    res.json(db.sellers);
+  });
+
+  app.post('/api/sellers/register', async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { shopName, ownerName, phone, address, logoUrl } = req.body;
+    if (!shopName || !phone) {
+      return res.status(400).json({ error: 'Shop name and phone are required' });
+    }
+    const newSeller = {
+      id: `seller-${Date.now()}`,
+      shopName,
+      ownerName: ownerName || shopName,
+      phone,
+      address: address || 'পাইকগাছা, খুলনা',
+      logoUrl: logoUrl || '',
+      status: 'pending',
+      commissionRate: 5,
+      createdAt: new Date().toISOString(),
+    };
+    if (firestoreDb) {
+      await setDoc(doc(firestoreDb, 'sellers', newSeller.id), sanitizeForFirestore(newSeller)).catch(() => {});
+    }
+    db.sellers.push(newSeller);
+    saveDatabase(db);
+    await bumpSyncMeta('seller_register');
+    res.status(201).json(newSeller);
+  });
+
+  app.put('/api/sellers/:id/status', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    const { status } = req.body;
+    const seller = db.sellers.find((s) => String(s.id).trim() === id);
+    if (!seller) {
+      return res.status(404).json({ error: 'Seller not found' });
+    }
+    seller.status = status;
+    if (firestoreDb) {
+      await setDoc(doc(firestoreDb, 'sellers', id), sanitizeForFirestore(seller), { merge: true }).catch(() => {});
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('seller_status');
+    res.json(seller);
+  });
+
+  app.delete('/api/sellers/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) {
+      return res.status(400).json({ error: 'Seller ID is required' });
+    }
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'sellers', id));
+      } catch (e) {
+        console.error('Firestore seller delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে সেলার মুছে ফেলতে ব্যর্থ হয়েছে।' });
+      }
+    }
+    db.sellers = (db.sellers || []).filter((s) => String(s.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('seller_delete');
+    res.json({ success: true, sellers: db.sellers });
+  });
+
+  // Banner Management System (CRUD + Order Control)
+  app.get('/api/offer-banners', (_req: Request, res: Response) => {
+    res.json(db.offerBanners || []);
+  });
+
+  app.post('/api/offer-banners', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const b = req.body || {};
+    if (!b.imageUrl || typeof b.imageUrl !== 'string') {
+      return res.status(400).json({ error: 'ব্যানারের ছবি অবশ্যই দিতে হবে।' });
+    }
+    const now = new Date().toISOString();
+    const newBanner = {
+      id: b.id || `bnr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: String(b.title || '').trim(),
+      subtitle: String(b.subtitle || '').trim(),
+      imageUrl: b.imageUrl.trim(),
+      ctaText: String(b.ctaText || 'অফার দেখুন').trim(),
+      linkedOfferId: b.linkedOfferId ? String(b.linkedOfferId).trim() : '',
+      targetCategory: b.targetCategory ? String(b.targetCategory).trim() : '',
+      sortOrder: Number.isFinite(Number(b.sortOrder)) ? Number(b.sortOrder) : (db.offerBanners?.length || 0) + 1,
+      active: b.active !== false,
+      autoSlideSec: Math.max(2, Number(b.autoSlideSec) || 5),
+      createdAt: b.createdAt || now,
+      updatedAt: now,
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'offer_banners', newBanner.id), sanitizeForFirestore(newBanner));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { offerBannersSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore banner create err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে ব্যানার সেভ করা যায়নি।' });
+      }
+    }
+    db.offerBanners = [...(db.offerBanners || []).filter((x) => x.id !== newBanner.id), newBanner]
+      .sort((a, b2) => (Number(a.sortOrder) || 0) - (Number(b2.sortOrder) || 0));
+    saveDatabase(db);
+    await bumpSyncMeta('banner_create');
+    res.status(201).json(newBanner);
+  });
+
+  app.put('/api/offer-banners/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    const index = (db.offerBanners || []).findIndex((x) => String(x.id).trim() === id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'ব্যানার পাওয়া যায়নি।' });
+    }
+    const updatedBanner = {
+      ...db.offerBanners[index],
+      ...(req.body || {}),
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'offer_banners', id), sanitizeForFirestore(updatedBanner), { merge: true });
+      } catch (e) {
+        console.error('Firestore banner update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে ব্যানার আপডেট করা যায়নি।' });
+      }
+    }
+    db.offerBanners[index] = updatedBanner;
+    db.offerBanners.sort((a, b2) => (Number(a.sortOrder) || 0) - (Number(b2.sortOrder) || 0));
+    saveDatabase(db);
+    await bumpSyncMeta('banner_update');
+    res.json(updatedBanner);
+  });
+
+  app.delete('/api/offer-banners/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: 'Banner ID is required' });
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'offer_banners', id));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { offerBannersSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore banner delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে ব্যানার মুছে ফেলা যায়নি।' });
+      }
+    }
+    db.offerBanners = (db.offerBanners || []).filter((x) => String(x.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('banner_delete');
+    res.json({ success: true, offerBanners: db.offerBanners });
+  });
+
+  // Offer Management System (Multiple Promotional Offers + ON/OFF Live Switch)
+  app.get('/api/offers', (_req: Request, res: Response) => {
+    res.json(db.offers || []);
+  });
+
+  app.post('/api/offers', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const o = req.body || {};
+    if (!o.title || !String(o.title).trim()) {
+      return res.status(400).json({ error: 'অফারের নাম লিখুন।' });
+    }
+    const now = new Date().toISOString();
+    const newOffer = {
+      id: o.id || `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: String(o.title).trim(),
+      subtitle: String(o.subtitle || '').trim(),
+      description: String(o.description || '').trim(),
+      badgeText: String(o.badgeText || 'বিশেষ অফার').trim(),
+      imageUrl: String(o.imageUrl || '').trim(),
+      offerPrice: o.offerPrice !== undefined && o.offerPrice !== '' ? Number(o.offerPrice) : undefined,
+      regularPrice: o.regularPrice !== undefined && o.regularPrice !== '' ? Number(o.regularPrice) : undefined,
+      discountPercent: o.discountPercent !== undefined && o.discountPercent !== '' ? Number(o.discountPercent) : undefined,
+      productIds: Array.isArray(o.productIds) ? o.productIds.map((pid: any) => String(pid).trim()).filter(Boolean) : [],
+      active: o.active !== false,
+      sortOrder: Number.isFinite(Number(o.sortOrder)) ? Number(o.sortOrder) : (db.offers?.length || 0) + 1,
+      validUntil: o.validUntil || '',
+      createdAt: o.createdAt || now,
+      updatedAt: now,
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'offers', newOffer.id), sanitizeForFirestore(newOffer));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { offersSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore offer create err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে অফার সেভ করা যায়নি।' });
+      }
+    }
+    db.offers = [...(db.offers || []).filter((x) => x.id !== newOffer.id), newOffer]
+      .sort((a, b2) => (Number(a.sortOrder) || 0) - (Number(b2.sortOrder) || 0));
+    saveDatabase(db);
+    await bumpSyncMeta('offer_create');
+    res.status(201).json(newOffer);
+  });
+
+  app.put('/api/offers/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    const index = (db.offers || []).findIndex((x) => String(x.id).trim() === id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'অফার পাওয়া যায়নি।' });
+    }
+    const body = req.body || {};
+    const updatedOffer = {
+      ...db.offers[index],
+      ...body,
+      id,
+      ...(Array.isArray(body.productIds) ? { productIds: body.productIds.map((pid: any) => String(pid).trim()).filter(Boolean) } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'offers', id), sanitizeForFirestore(updatedOffer), { merge: true });
+      } catch (e) {
+        console.error('Firestore offer update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে অফার আপডেট করা যায়নি।' });
+      }
+    }
+    db.offers[index] = updatedOffer;
+    db.offers.sort((a, b2) => (Number(a.sortOrder) || 0) - (Number(b2.sortOrder) || 0));
+    saveDatabase(db);
+    await bumpSyncMeta('offer_update');
+    res.json(updatedOffer);
+  });
+
+  app.delete('/api/offers/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (!id) return res.status(400).json({ error: 'Offer ID is required' });
+    if (firestoreDb) {
+      try {
+        await deleteDoc(doc(firestoreDb, 'offers', id));
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { offersSeeded: true }, { merge: true }).catch(() => {});
+      } catch (e) {
+        console.error('Firestore offer delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে অফার মুছে ফেলা যায়নি।' });
+      }
+    }
+    db.offers = (db.offers || []).filter((x) => String(x.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('offer_delete');
+    res.json({ success: true, offers: db.offers });
+  });
+
+  // Admin Notification Center Endpoints
+  app.get('/api/notifications', (_req: Request, res: Response) => {
+    res.json(db.adminNotifications || []);
+  });
+
+  app.put('/api/notifications/read-all', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    for (const n of db.adminNotifications || []) {
+      if (!n.read) {
+        n.read = true;
+        if (firestoreDb) {
+          setDoc(doc(firestoreDb, 'admin_notifications', n.id), { read: true }, { merge: true }).catch(() => {});
+        }
+      }
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('notifications_read_all');
+    res.json({ success: true, notifications: db.adminNotifications || [] });
+  });
+
+  app.put('/api/notifications/:id/read', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    const target = (db.adminNotifications || []).find((n) => String(n.id).trim() === id);
+    if (!target) return res.status(404).json({ error: 'নোটিফিকেশন পাওয়া যায়নি।' });
+    target.read = true;
+    if (firestoreDb) {
+      await setDoc(doc(firestoreDb, 'admin_notifications', id), { read: true }, { merge: true }).catch(() => {});
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('notification_read');
+    res.json(target);
+  });
+
+  app.delete('/api/notifications/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim();
+    if (firestoreDb) {
+      await deleteDoc(doc(firestoreDb, 'admin_notifications', id)).catch(() => {});
+    }
+    db.adminNotifications = (db.adminNotifications || []).filter((n) => String(n.id).trim() !== id);
+    saveDatabase(db);
+    await bumpSyncMeta('notification_delete');
+    res.json({ success: true });
+  });
+
+  app.delete('/api/notifications', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    if (firestoreDb) {
+      try {
+        const snap = await getDocs(collection(firestoreDb, 'admin_notifications'));
+        for (const d of snap.docs) {
+          await deleteDoc(doc(firestoreDb, 'admin_notifications', d.id)).catch(() => {});
+        }
+      } catch {}
+    }
+    db.adminNotifications = [];
+    saveDatabase(db);
+    await bumpSyncMeta('notifications_clear');
+    res.json({ success: true });
+  });
+
+  // Backup & Restore
+  app.get('/api/backup/export', async (req: Request, res: Response) => {
+    const token = req.headers.authorization?.replace('Bearer ', '').trim();
+    const isAdminReq = await verifyAdminSessionToken(token);
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename=sundarban-bd-backup-${Date.now()}.json`);
+    if (isAdminReq) {
+      const { adminSessions: _s, ...rest } = db;
+      const { adminPassword: _pw, ...safeSettings } = (rest.settings || {}) as any;
+      return res.send(JSON.stringify({ ...rest, settings: safeSettings }, null, 2));
+    }
+    const { adminPassword: _pw, ...publicSettings } = (db.settings || {}) as any;
+    res.send(
+      JSON.stringify(
+        {
+          products: (db.products || []).map(stripCostFields),
+          categories: db.categories,
+          orders: db.orders,
+          messages: db.messages,
+          faqList: db.faqList,
+          settings: publicSettings,
+          sellers: db.sellers,
+          reviews: db.reviews || [],
+          offerBanners: db.offerBanners || [],
+          offers: db.offers || [],
+          luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
+        },
+        null,
+        2
+      )
+    );
+  });
+
+  app.post('/api/backup/restore', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const importedData = req.body;
+    if (!importedData || typeof importedData !== 'object') {
+      return res.status(400).json({ error: 'Invalid backup JSON file' });
+    }
+    db = {
+      products: Array.isArray(importedData.products) ? importedData.products.map(stripCostFields) : db.products,
+      categories: Array.isArray(importedData.categories) ? importedData.categories : db.categories,
+      orders: Array.isArray(importedData.orders) ? importedData.orders : db.orders,
+      messages: Array.isArray(importedData.messages) ? importedData.messages : db.messages,
+      faqList: Array.isArray(importedData.faqList) ? importedData.faqList : db.faqList,
+      settings: importedData.settings ? { ...db.settings, ...importedData.settings } : db.settings,
+      sellers: Array.isArray(importedData.sellers) ? importedData.sellers : db.sellers,
+      reviews: Array.isArray(importedData.reviews) ? importedData.reviews : (db.reviews || initialReviews),
+      loginHistory: Array.isArray(importedData.loginHistory) ? importedData.loginHistory : (db.loginHistory || []),
+      adminSessions: importedData.adminSessions || db.adminSessions,
+      orderSequence: typeof importedData.orderSequence === 'number' ? importedData.orderSequence : db.orderSequence,
+      productCosts: importedData.productCosts && typeof importedData.productCosts === 'object' ? importedData.productCosts : db.productCosts,
+      orderCosts: importedData.orderCosts && typeof importedData.orderCosts === 'object' ? importedData.orderCosts : db.orderCosts,
+      luckyCoupon: importedData.luckyCoupon !== undefined ? importedData.luckyCoupon : db.luckyCoupon,
+      offerBanners: Array.isArray(importedData.offerBanners) ? importedData.offerBanners : db.offerBanners,
+      offers: Array.isArray(importedData.offers) ? importedData.offers : db.offers,
+      adminNotifications: Array.isArray(importedData.adminNotifications) ? importedData.adminNotifications : db.adminNotifications,
+    };
+    saveDatabase(db);
+    await bumpSyncMeta('backup_restore');
+    res.json({ success: true, message: 'Database restored successfully' });
+  });
+
+  // Smart AI Assistant Endpoint
+  app.post('/api/ai/chat', async (req: Request, res: Response) => {
+    const { query } = req.body;
+    if (!query) {
+      return res.status(400).json({ reply: 'দয়া করে আপনার প্রশ্নটি লিখুন।' });
+    }
+
+    // 1. First check matching Admin Q&A Knowledge base
+    const lowerQuery = query.toLowerCase();
+    for (const faq of db.faqList) {
+      const qTokens = faq.question.toLowerCase().split(/\s+/);
+      const matchCount = qTokens.filter((token: string) => token.length > 2 && lowerQuery.includes(token)).length;
+      if (matchCount >= 2 || lowerQuery.includes(faq.question.toLowerCase())) {
+        return res.json({ reply: faq.answer, source: 'knowledge_base' });
+      }
+    }
+
+    // 2. Check if inquiring about specific live products in stock
+    const matchingProducts = db.products.filter(
+      (p) =>
+        lowerQuery.includes(p.nameBn.toLowerCase()) ||
+        lowerQuery.includes(p.nameEn.toLowerCase()) ||
+        lowerQuery.includes(p.category.toLowerCase())
+    );
+
+    if (matchingProducts.length > 0) {
+      const topP = matchingProducts[0];
+      const stockMsg = topP.stockQuantity > 0 ? `বর্তমানে স্টকে আছে (${topP.stockQuantity} ${topP.unit})।` : 'বর্তমানে স্টক শেষ।';
+      return res.json({
+        reply: `আমাদের কাছে "${topP.nameBn}" পাওয়া যাচ্ছে। মূল্য: ৳${topP.salePrice} (প্রতি ${topP.unit})। ${stockMsg} সরাসরি অর্ডার করতে হোমপেজে "অর্ডার করুন" চাপুন।`,
+        source: 'product_catalog',
+      });
+    }
+
+    // 3. If Gemini API key is available, call Gemini 3.8 Flash
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const ai = new GoogleGenAI();
+        const availableProductsSummary = db.products
+          .slice(0, 10)
+          .map((p) => `${p.nameBn} (${p.category}): ৳${p.salePrice}/${p.unit}, স্টক: ${p.stockQuantity}`)
+          .join('\n');
+
+        const systemInstruction = `You are the polite, helpful AI Shopping Assistant for "SUNDARBAN BD" (বাংলাদেশের অনলাইন মার্কেটপ্লেস).
+Rules:
+1. Speak in clean, polite Bengali.
+2. Current delivery area: পাইকগাছা উপজেলা, খুলনা (Paikgacha Upazila only). Other areas are not supported yet.
+3. Paikgacha delivery charges: ৳30 (পৌরসভা/নিকটবর্তী), ৳40 (সাধারণ ইউনিয়ন), ৳50 (দূরবর্তী ইউনিয়ন). Free delivery on orders over ৳1500.
+4. Payment methods: Cash on Delivery (COD), bKash, Nagad.
+5. You CANNOT confirm or cancel orders directly. Explain that only the SUNDARBAN BD Admin can confirm or cancel orders after verifying.
+6. Current available products in catalog:
+${availableProductsSummary || 'কোন পণ্য এখনো যুক্ত করা হয়নি। অ্যাডমিন প্যানেল থেকে খুব শীঘ্রই পণ্য আপলোড করা হবে।'}
+7. Keep answers concise, helpful, and friendly.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.8-flash',
+          contents: query,
+          config: {
+            systemInstruction,
+            maxOutputTokens: 250,
+          },
+        });
+
+        const reply = response.text || 'ধন্যবাদ! আপনার যেকোনো প্রশ্নের জন্য আমাদের WhatsApp অথবা সরাসরি মেসেজ অপশনে যোগাযোগ করুন।';
+        return res.json({ reply, source: 'gemini' });
+      } catch (err) {
+        console.warn('Gemini API call failed, falling back to rule-based assistance:', err);
+      }
+    }
+
+    // 4. Default contextual assistance fallback
+    let fallbackReply =
+      'SUNDARBAN BD-তে স্বাগতম! আমাদের ডেলিভারি সেবা বর্তমানে শুধুমাত্র পাইকগাছা উপজেলার মধ্যে সীমাবদ্ধ। যেকোনো পণ্য অর্ডার করতে হোমপেজ থেকে কার্টে যোগ করুন। বিস্তারিত জানতে আমাদের অফিসিয়াল WhatsApp-এ যোগাযোগ করতে পারেন।';
+    if (lowerQuery.includes('ডেলিভারি') || lowerQuery.includes('কোথায়')) {
+      fallbackReply =
+        'আমাদের ডেলিভারি বর্তমানে শুধুমাত্র খুলনা জেলার পাইকগাছা উপজেলার সকল ইউনিয়নে চালু রয়েছে। চার্জ মাত্র ৩০ টাকা।';
+    } else if (lowerQuery.includes('মুরগি') || lowerQuery.includes('হাঁস') || lowerQuery.includes('মাছ')) {
+      fallbackReply =
+        'আমাদের প্ল্যাটফর্মে দেশি মুরগি, ব্রয়লার, মাছ ও শাকসবজি নিয়মিত আপডেট করা হয়। হোমপেজের তালিকা থেকে লাইভ স্টক দেখে সরাসরি অর্ডার করতে পারেন।';
+    } else if (lowerQuery.includes('টাকা') || lowerQuery.includes('পেমেন্ট') || lowerQuery.includes('বিকাশ')) {
+      fallbackReply =
+        'আপনি পণ্য হাতে পেয়ে Cash on Delivery-তে অথবা বিকাশ ও নগদে নিশ্চিন্তে মূল্য পরিশোধ করতে পারবেন।';
+    }
+
+    return res.json({ reply: fallbackReply, source: 'fallback' });
+  });
+
+  // ===================== SEO DIAGNOSTICS & SHORTCUT DOWNLOAD SYSTEM =====================
+  app.get('/api/seo/status', (req: Request, res: Response) => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const seo = getSeoConfigSnapshot();
+    const entries = buildDynamicSitemapEntries(baseUrl);
+    const visibleProductsCount = (db.products || []).filter((p: any) => p && p.status !== 'draft' && !p.isHidden).length;
+    res.json({
+      baseUrl,
+      sitemapUrl: `${baseUrl}/sitemap.xml`,
+      robotsUrl: `${baseUrl}/robots.txt`,
+      sitemapUrlCount: entries.length,
+      visibleProductsCount,
+      categoriesCount: (db.categories || []).length,
+      hasGoogleVerificationMeta: Boolean(seo.googleVerificationCode),
+      hasGoogleVerificationFile: Boolean(seo.googleHtmlFileName),
+      seoSettings: seo,
+    });
+  });
+
+  const SHORTCUT_ALLOWED_EXTENSIONS: Record<string, string> = {
+    '.pdf': 'application/pdf',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+    '.svg': 'image/svg+xml',
+    '.txt': 'text/plain; charset=utf-8',
+    '.csv': 'text/csv; charset=utf-8',
+    '.doc': 'application/msword',
+    '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    '.xls': 'application/vnd.ms-excel',
+    '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    '.zip': 'application/zip',
+    '.apk': 'application/vnd.android.package-archive',
+  };
+  const MAX_SHORTCUT_BYTES = 15 * 1024 * 1024; // 15 MB
+
+  const sanitizeShortcutFileName = (rawName: string): { displayFileName: string; ext: string; asciiName: string } => {
+    const base = path.basename(String(rawName || 'file').replace(/[\\/\0]/g, '_')).trim();
+    const ext = path.extname(base).toLowerCase();
+    const stem = (base.slice(0, ext ? base.length - ext.length : base.length) || 'sundarban-bd-file')
+      .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
+      .replace(/\s+/g, '-')
+      .slice(0, 80);
+    const displayFileName = `${stem || 'sundarban-bd-file'}${ext}`;
+    const asciiStem = (stem.replace(/[^a-zA-Z0-9._-]/g, '_') || 'sundarban-bd-file').slice(0, 60);
+    const asciiName = `${asciiStem}${ext}`;
+    return { displayFileName, ext, asciiName };
+  };
+
+  app.post('/api/admin/shortcut-download/upload', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    try {
+      const { fileName, dataBase64, buttonLabel, enabled, externalStorageUrl } = req.body || {};
+      if (!fileName || typeof fileName !== 'string') {
+        return res.status(400).json({ error: 'ফাইলের নাম পাওয়া যায়নি।' });
+      }
+      if (!dataBase64 || typeof dataBase64 !== 'string') {
+        return res.status(400).json({ error: 'ফাইলের ডেটা পাওয়া যায়নি।' });
+      }
+
+      const { displayFileName, ext, asciiName } = sanitizeShortcutFileName(fileName);
+      const safeMime = SHORTCUT_ALLOWED_EXTENSIONS[ext];
+      if (!safeMime) {
+        return res.status(400).json({
+          error: `এই ফাইল ফরম্যাট (${ext || 'অজানা'}) অনুমোদিত নয়। অনুমোদিত: PDF, JPG, PNG, WEBP, SVG, DOC/DOCX, XLS/XLSX, TXT, CSV, ZIP, APK।`,
+        });
+      }
+
+      const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',').slice(1).join(',') : dataBase64;
+      const cleanBase64 = rawBase64.replace(/\s+/g, '');
+      const fileBuffer = Buffer.from(cleanBase64, 'base64');
+      if (!fileBuffer.length) {
+        return res.status(400).json({ error: 'ফাইলটি খালি বা পড়া যাচ্ছে না।' });
+      }
+      if (fileBuffer.length > MAX_SHORTCUT_BYTES) {
+        return res.status(400).json({ error: 'সর্বোচ্চ ১৫ মেগাবাইট (15MB) পর্যন্ত ফাইল আপলোড করা যাবে।' });
+      }
+
+      const prevStoredName = String((db.settings as any)?.shortcutDownload?.storedFileName || '').trim();
+      const storedFileName = `shortcut-${Date.now()}-${asciiName}`;
+      const targetPath = path.join(DOWNLOADS_DIR, storedFileName);
+      await fs.promises.writeFile(targetPath, fileBuffer);
+
+      if (prevStoredName && prevStoredName !== storedFileName) {
+        const oldPath = path.join(DOWNLOADS_DIR, path.basename(prevStoredName));
+        fs.promises.unlink(oldPath).catch(() => {});
+      }
+
+      const now = new Date().toISOString();
+      const validExternal =
+        typeof externalStorageUrl === 'string' && /^https?:\/\//i.test(externalStorageUrl.trim())
+          ? externalStorageUrl.trim()
+          : '';
+
+      if (firestoreDb) {
+        if (fileBuffer.length <= 640 * 1024) {
+          await setDoc(
+            doc(firestoreDb, 'shortcut_files', 'active'),
+            sanitizeForFirestore({
+              fileName: displayFileName,
+              mimeType: safeMime,
+              fileSize: fileBuffer.length,
+              dataBase64: cleanBase64,
+              updatedAt: now,
+            })
+          ).catch((e) => console.warn('Shortcut file compact firestore save note:', e));
+        } else {
+          await deleteDoc(doc(firestoreDb, 'shortcut_files', 'active')).catch(() => {});
+        }
+      }
+
+      const prevShortcut = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+      const nextShortcut = {
+        enabled: enabled !== false,
+        buttonLabel: String(buttonLabel || prevShortcut.buttonLabel || 'ডাউনলোড করুন').trim() || 'ডাউনলোড করুন',
+        fileName: displayFileName,
+        mimeType: safeMime,
+        fileSize: fileBuffer.length,
+        storageType: validExternal ? ('storage' as const) : ('server' as const),
+        downloadUrl: validExternal || '/api/shortcut-download/file',
+        storedFileName,
+        updatedAt: now,
+        downloadCount: Number(prevShortcut.downloadCount) || 0,
+      };
+
+      (db.settings as any).shortcutDownload = nextShortcut;
+      (db.settings as any).updatedAt = now;
+
+      if (firestoreDb) {
+        await setDoc(
+          doc(firestoreDb, 'settings', 'general'),
+          sanitizeForFirestore({ shortcutDownload: nextShortcut, updatedAt: now }),
+          { merge: true }
+        );
+      }
+      saveDatabase(db);
+      await bumpSyncMeta('shortcut_download_upload');
+      res.json({ success: true, shortcutDownload: nextShortcut });
+    } catch (err) {
+      console.error('Shortcut download upload err:', err);
+      res.status(500).json({ error: 'ফাইল আপলোড করতে সার্ভার সমস্যা হয়েছে।' });
+    }
+  });
+
+  app.put('/api/admin/shortcut-download', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { enabled, buttonLabel, fileName, externalUrl } = req.body || {};
+    const prev = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+    const now = new Date().toISOString();
+
+    let nextDownloadUrl = String(prev.downloadUrl || '');
+    let nextStorageType = (prev.storageType || 'server') as 'server' | 'storage' | 'url';
+    let nextFileName = String(fileName || prev.fileName || '').trim();
+    let nextMime = String(prev.mimeType || 'application/octet-stream');
+    let nextSize = Number(prev.fileSize || 0);
+    let nextStoredFile = String(prev.storedFileName || '');
+
+    if (typeof externalUrl === 'string' && externalUrl.trim()) {
+      const cleanedUrl = externalUrl.trim();
+      if (!/^https?:\/\//i.test(cleanedUrl) && cleanedUrl !== '/api/shortcut-download/file') {
+        return res.status(400).json({ error: 'সঠিক http:// বা https:// ডাউনলোড লিংক দিন।' });
+      }
+      nextDownloadUrl = cleanedUrl;
+      if (cleanedUrl !== '/api/shortcut-download/file') {
+        nextStorageType = 'url';
+        nextStoredFile = '';
+        if (!nextFileName) {
+          try {
+            const urlPath = new URL(cleanedUrl).pathname;
+            nextFileName = path.basename(urlPath) || 'sundarban-bd-download';
+          } catch {
+            nextFileName = 'sundarban-bd-download';
+          }
+        }
+        const ext = path.extname(nextFileName).toLowerCase();
+        nextMime = SHORTCUT_ALLOWED_EXTENSIONS[ext] || 'application/octet-stream';
+        nextSize = 0;
+      }
+    }
+
+    const nextShortcut = {
+      enabled: typeof enabled === 'boolean' ? enabled : Boolean(prev.enabled),
+      buttonLabel: String(buttonLabel ?? prev.buttonLabel ?? 'ডাউনলোড করুন').trim() || 'ডাউনলোড করুন',
+      fileName: nextFileName,
+      mimeType: nextMime,
+      fileSize: nextSize,
+      storageType: nextStorageType,
+      downloadUrl: nextDownloadUrl,
+      storedFileName: nextStoredFile,
+      updatedAt: now,
+      downloadCount: Number(prev.downloadCount) || 0,
+    };
+
+    (db.settings as any).shortcutDownload = nextShortcut;
+    (db.settings as any).updatedAt = now;
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        sanitizeForFirestore({ shortcutDownload: nextShortcut, updatedAt: now }),
+        { merge: true }
+      ).catch(() => {});
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('shortcut_download_update');
+    res.json({ success: true, shortcutDownload: nextShortcut });
+  });
+
+  app.delete('/api/admin/shortcut-download', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const prev = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+    if (prev.storedFileName) {
+      const target = path.join(DOWNLOADS_DIR, path.basename(prev.storedFileName));
+      fs.promises.unlink(target).catch(() => {});
+    }
+    if (firestoreDb) {
+      await deleteDoc(doc(firestoreDb, 'shortcut_files', 'active')).catch(() => {});
+    }
+    const now = new Date().toISOString();
+    const cleared = {
+      enabled: false,
+      buttonLabel: 'ডাউনলোড করুন',
+      fileName: '',
+      mimeType: '',
+      fileSize: 0,
+      storageType: 'server' as const,
+      downloadUrl: '',
+      storedFileName: '',
+      updatedAt: now,
+      downloadCount: 0,
+    };
+    (db.settings as any).shortcutDownload = cleared;
+    (db.settings as any).updatedAt = now;
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        sanitizeForFirestore({ shortcutDownload: cleared, updatedAt: now }),
+        { merge: true }
+      ).catch(() => {});
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('shortcut_download_delete');
+    res.json({ success: true, shortcutDownload: cleared });
+  });
+
+  const toPdfAscii = (input: string) =>
+    String(input || '')
+      .replace(/[^\x20-\x7E]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(')
+      .replace(/\)/g, '\\)');
+
+  const buildDefaultCatalogPdfBuffer = (): Buffer => {
+    const activeProds = (db.products || []).filter((p: any) => !p.isHidden);
+    const shareLink = String((db.settings as any)?.customDomainUrl || '').trim() || 'https://tinyurl.com/Sundarbanbd';
+    const hotline = String((db.settings as any)?.officialPhone || '01932-813616').trim();
+    const secPhone = String((db.settings as any)?.secondaryPhone || '01913178633').trim();
+
+    const lines: Array<{ text: string; bold?: boolean; size?: number }> = [
+      { text: 'SUNDARBAN BD - Official Online Marketplace', bold: true, size: 16 },
+      { text: `Order Online: ${toPdfAscii(shareLink)}`, size: 11 },
+      { text: `Hotline / WhatsApp: ${toPdfAscii(hotline)} / ${toPdfAscii(secPhone)}`, size: 10 },
+      { text: 'Location: Paikgacha Bazar, Paikgacha, Khulna, Bangladesh', size: 10 },
+      { text: '--------------------------------------------------------------------------', size: 10 },
+      { text: `Live Product Price List (${activeProds.length} Items):`, bold: true, size: 12 },
+    ];
+
+    activeProds.slice(0, 60).forEach((p: any, idx: number) => {
+      const enTitle = toPdfAscii(p.nameEn || '') || `Product ${idx + 1}`;
+      const unitTxt = toPdfAscii(p.unit || 'Piece') || 'Piece';
+      const priceTxt = Number(p.salePrice || 0).toLocaleString('en-US');
+      const line = `${idx + 1}. ${enTitle.slice(0, 48)}  -  BDT ${priceTxt} / ${unitTxt}`;
+      lines.push({ text: line, size: 10 });
+    });
+
+    lines.push({ text: '--------------------------------------------------------------------------', size: 10 });
+    lines.push({ text: 'Thank you for shopping with SUNDARBAN BD!', bold: true, size: 11 });
+
+    // Split into pages of up to 38 lines
+    const pagesLines: typeof lines[] = [];
+    for (let i = 0; i < lines.length; i += 38) {
+      pagesLines.push(lines.slice(i, i + 38));
+    }
+
+    const objects: string[] = [];
+    // 1: Catalog, 2: Pages, 3: Helvetica, 4: Helvetica-Bold
+    objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    const pageObjNums: number[] = [];
+    const contentObjNums: number[] = [];
+    let nextObj = 5;
+
+    for (let pIdx = 0; pIdx < pagesLines.length; pIdx++) {
+      pageObjNums.push(nextObj++);
+      contentObjNums.push(nextObj++);
+    }
+
+    objects.push(`2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNums.length} >>\nendobj\n`);
+    objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+    objects.push('4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+
+    for (let pIdx = 0; pIdx < pagesLines.length; pIdx++) {
+      const pNum = pageObjNums[pIdx];
+      const cNum = contentObjNums[pIdx];
+      objects.push(
+        `${pNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cNum} 0 R >>\nendobj\n`
+      );
+      let stream = 'BT\n';
+      let y = 790;
+      for (const item of pagesLines[pIdx]) {
+        const font = item.bold ? '/F2' : '/F1';
+        const size = item.size || 10;
+        stream += `${font} ${size} Tf\n1 0 0 1 48 ${y} Tm\n(${toPdfAscii(item.text)}) Tj\n`;
+        y -= size + 7;
+      }
+      stream += 'ET\n';
+      objects.push(`${cNum} 0 obj\n<< /Length ${Buffer.byteLength(stream, 'utf8')} >>\nstream\n${stream}endstream\nendobj\n`);
+    }
+
+    let pdf = '%PDF-1.4\n';
+    const offsets: number[] = [0];
+    for (const obj of objects) {
+      offsets.push(Buffer.byteLength(pdf, 'utf8'));
+      pdf += obj;
+    }
+    const xrefStart = Buffer.byteLength(pdf, 'utf8');
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i++) {
+      pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+    return Buffer.from(pdf, 'utf8');
+  };
+
+  app.get('/api/shortcut-download/file', async (_req: Request, res: Response) => {
+    const shortcut = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+    const hasCustomFile = Boolean(
+      shortcut.storedFileName || (shortcut.downloadUrl && shortcut.downloadUrl !== '/api/shortcut-download/file')
+    );
+
+    const { displayFileName, ext, asciiName } = sanitizeShortcutFileName(
+      shortcut.fileName || shortcut.storedFileName || 'SUNDARBAN-BD-Catalog.pdf'
+    );
+    const safeMime = SHORTCUT_ALLOWED_EXTENSIONS[ext] || shortcut.mimeType || 'application/pdf';
+
+    const sendAttachmentHeaders = (byteLength?: number, overrideName?: string, overrideMime?: string) => {
+      const outName = overrideName || displayFileName;
+      const outAscii = overrideName || asciiName;
+      res.setHeader('Content-Type', overrideMime || safeMime);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${outAscii}"; filename*=UTF-8''${encodeURIComponent(outName)}`
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (typeof byteLength === 'number' && byteLength > 0) {
+        res.setHeader('Content-Length', String(byteLength));
+      }
+    };
+
+    const bumpCount = () => {
+      try {
+        if (!(db.settings as any).shortcutDownload) {
+          (db.settings as any).shortcutDownload = { ...initialSettings.shortcutDownload };
+        }
+        (db.settings as any).shortcutDownload.downloadCount =
+          (Number((db.settings as any).shortcutDownload?.downloadCount) || 0) + 1;
+        saveDatabase(db);
+      } catch {}
+    };
+
+    if (hasCustomFile) {
+      // 1. Fast local disk check
+      if (shortcut.storedFileName) {
+        const localPath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
+        if (fs.existsSync(localPath)) {
+          try {
+            const stat = fs.statSync(localPath);
+            bumpCount();
+            sendAttachmentHeaders(stat.size);
+            return fs.createReadStream(localPath).pipe(res);
+          } catch {}
+        }
+      }
+
+      // 2. Restore from Firestore compact backup if running on a fresh instance
+      if (firestoreDb) {
+        try {
+          const snap = await getDoc(doc(firestoreDb, 'shortcut_files', 'active'));
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            if (typeof data.dataBase64 === 'string' && data.dataBase64.length > 0) {
+              const buf = Buffer.from(data.dataBase64, 'base64');
+              if (buf.length > 0) {
+                if (shortcut.storedFileName) {
+                  const cachePath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
+                  fs.promises.writeFile(cachePath, buf).catch(() => {});
+                }
+                bumpCount();
+                sendAttachmentHeaders(buf.length);
+                return res.status(200).send(buf);
+              }
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Proxy remote Storage/external URL cleanly as same-origin attachment so <a download> never fails CORS
+      if (shortcut.downloadUrl && /^https?:\/\//i.test(shortcut.downloadUrl)) {
+        try {
+          const upstream = await fetch(shortcut.downloadUrl);
+          if (upstream.ok) {
+            const arrBuf = await upstream.arrayBuffer();
+            const buf = Buffer.from(arrBuf);
+            bumpCount();
+            sendAttachmentHeaders(buf.length);
+            return res.status(200).send(buf);
+          }
+        } catch {}
+      }
+    }
+
+    // 4. Built-in instant direct download fallback: live Store Catalog PDF (works out-of-the-box on 1 tap!)
+    const pdfBuf = buildDefaultCatalogPdfBuffer();
+    bumpCount();
+    sendAttachmentHeaders(pdfBuf.length, 'SUNDARBAN-BD-Catalog.pdf', 'application/pdf');
+    return res.status(200).send(pdfBuf);
+  });
+
+  // ===================== STATIC / VITE INTEGRATION =====================
+
+  if (process.env.NODE_ENV !== 'production') {
+    // In dev: inject dynamic SEO tags into HTML entry first, then mount Vite middleware
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+
+    app.use(async (req: Request, res: Response, next) => {
+      const accept = String(req.headers.accept || '');
+      const isDocumentRoot =
+        req.method === 'GET' &&
+        (req.path === '/' || req.path === '/index.html') &&
+        accept.includes('text/html');
+      if (!isDocumentRoot) return next();
+      try {
+        const indexPath = path.join(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const seoHtml = injectDynamicSeoHtml(transformedHtml, req);
+        res.status(200).set({
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+        }).end(seoHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+
+    app.use(vite.middlewares);
+
+    // SPA fallback in development mode
+    app.get('*', async (req: Request, res: Response, next) => {
+      if (req.originalUrl.startsWith('/api')) return next();
+      try {
+        const indexPath = path.join(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf-8');
+        const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const seoHtml = injectDynamicSeoHtml(transformedHtml, req);
+        res.status(200).set({
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+        }).end(seoHtml);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
+  } else {
+    // In production: serve built assets with index:false so HTML routes receive dynamic SEO injection
+    const distPath = path.join(__dirname, 'dist');
+    app.use(express.static(distPath, {
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      }
+    }));
+    app.get('*', (req: Request, res: Response, next) => {
+      if (req.originalUrl.startsWith('/api')) return next();
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      try {
+        const rawDistHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf-8');
+        const seoHtml = injectDynamicSeoHtml(rawDistHtml, req);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').end(seoHtml);
+      } catch {
+        res.sendFile(path.join(distPath, 'index.html'));
+      }
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`SUNDARBAN BD server running on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal error starting server:', err);
+  process.exit(1);
+});

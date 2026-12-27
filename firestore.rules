@@ -1,0 +1,257 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidProduct(data) {
+      return data is map
+        && data.keys().hasAll(['nameBn', 'salePrice'])
+        && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 400
+        && data.salePrice is number && data.salePrice >= 0;
+    }
+
+    function isValidReview(data) {
+      return data is map
+        && data.keys().hasAll(['productId', 'customerName', 'rating', 'comment'])
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 200
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 3000;
+    }
+
+    function isValidOrder(data) {
+      return data is map
+        && data.keys().hasAll(['customerName', 'grandTotal'])
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 250
+        && data.grandTotal is number && data.grandTotal >= 0;
+    }
+
+    function isValidMessage(data) {
+      return data is map
+        && data.keys().hasAll(['text'])
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 3000;
+    }
+
+    function isValidCategory(data) {
+      return data is map
+        && data.keys().hasAll(['nameBn'])
+        && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 200;
+    }
+
+    function isValidFaq(data) {
+      return data is map
+        && data.keys().hasAll(['question', 'answer'])
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 1000
+        && data.answer is string && data.answer.size() >= 1 && data.answer.size() <= 3000;
+    }
+
+    function isValidOfferBanner(data) {
+      return data is map
+        && data.keys().hasAll(['imageUrl', 'active'])
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 700000
+        && data.active is bool
+        && (!('title' in data) || (data.title is string && data.title.size() <= 300))
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 500))
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 120))
+        && (!('ctaText' in data) || (data.ctaText is string && data.ctaText.size() <= 120))
+        && (!('linkedOfferId' in data) || (data.linkedOfferId is string && data.linkedOfferId.size() <= 128))
+        && (!('targetCategory' in data) || (data.targetCategory is string && data.targetCategory.size() <= 150))
+        && (!('productIds' in data) || (data.productIds is list && data.productIds.size() <= 100))
+        && (!('sortOrder' in data) || data.sortOrder is number)
+        && (!('autoSlideSec' in data) || data.autoSlideSec is number);
+    }
+
+    function isValidOffer(data) {
+      return data is map
+        && data.keys().hasAll(['title', 'active'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.active is bool
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 500))
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 120))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 3000))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 700000))
+        && (!('offerPrice' in data) || data.offerPrice is number)
+        && (!('regularPrice' in data) || data.regularPrice is number)
+        && (!('discountPercent' in data) || data.discountPercent is number)
+        && (!('productIds' in data) || (data.productIds is list && data.productIds.size() <= 100))
+        && (!('sortOrder' in data) || data.sortOrder is number);
+    }
+
+    function isValidAdminNotification(data) {
+      return data is map
+        && data.keys().hasAll(['type', 'title', 'read'])
+        && data.type in ['order', 'stock', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 300
+        && data.read is bool
+        && (!('message' in data) || (data.message is string && data.message.size() <= 1000))
+        && (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 128));
+    }
+
+    function isValidShortcutFile(data) {
+      return data is map
+        && data.keys().hasAll(['fileName', 'mimeType', 'dataBase64'])
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255
+        && data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 150
+        && data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 920000
+        && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0));
+    }
+
+    // Products: public readable by all devices, validated writes
+    match /products/{productId} {
+      allow list: if true;
+      allow get: if isValidId(productId);
+      allow create, update: if isValidId(productId) && isValidProduct(incoming());
+      allow delete: if isValidId(productId);
+    }
+
+    // Orders: real-time order sync across phones
+    match /orders/{orderId} {
+      allow list: if true;
+      allow get: if isValidId(orderId);
+      allow create, update: if isValidId(orderId) && isValidOrder(incoming());
+      allow delete: if isValidId(orderId);
+    }
+
+    // Customer Reviews: real-time reviews across all users, validated rating 1-5
+    match /reviews/{reviewId} {
+      allow list: if true;
+      allow get: if isValidId(reviewId);
+      allow create, update: if isValidId(reviewId) && isValidReview(incoming());
+      allow delete: if isValidId(reviewId);
+    }
+
+    // Live chat messages
+    match /messages/{messageId} {
+      allow list: if true;
+      allow get: if isValidId(messageId);
+      allow create, update: if isValidId(messageId) && isValidMessage(incoming());
+      allow delete: if isValidId(messageId);
+    }
+
+    // Categories
+    match /categories/{categoryId} {
+      allow list: if true;
+      allow get: if isValidId(categoryId);
+      allow create, update: if isValidId(categoryId) && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId);
+    }
+
+    // FAQ
+    match /faq/{faqId} {
+      allow list: if true;
+      allow get: if isValidId(faqId);
+      allow create, update: if isValidId(faqId) && isValidFaq(incoming());
+      allow delete: if isValidId(faqId);
+    }
+
+    // Sellers
+    match /sellers/{sellerId} {
+      allow list: if true;
+      allow get: if isValidId(sellerId);
+      allow create, update, delete: if isValidId(sellerId);
+    }
+
+    // Website settings (general config, flash sale, delivery, phones)
+    match /settings/{settingId} {
+      allow list: if true;
+      allow get: if isValidId(settingId);
+      allow create, update: if isValidId(settingId) && incoming() is map;
+      allow delete: if false;
+    }
+
+    // Admin login security audit log
+    match /login_history/{logId} {
+      allow list: if true;
+      allow get: if isValidId(logId);
+      allow create: if isValidId(logId) && incoming() is map;
+      allow update, delete: if false;
+    }
+
+    // Shared admin sessions across Cloud Run instances
+    match /admin_sessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if false;
+      allow create, update: if isValidId(sessionId) && incoming() is map;
+      allow delete: if isValidId(sessionId);
+    }
+
+    // Admin-only product purchase costs (non-listable from public clients)
+    match /admin_product_costs/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if false;
+      allow create, update: if isValidId(productId) && incoming() is map && incoming().purchasePrice is number && incoming().purchasePrice >= 0;
+      allow delete: if isValidId(productId);
+    }
+
+    // Admin-only order cost snapshots (non-listable from public clients)
+    match /admin_order_costs/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if false;
+      allow create, update: if isValidId(orderId) && incoming() is map && incoming().totalCost is number && incoming().totalCost >= 0;
+      allow delete: if isValidId(orderId);
+    }
+
+    // Public single-winner Lucky Scratch Coupon live status (secret code stored in admin_lucky_secrets)
+    match /lucky_coupons/{docId} {
+      allow get, list: if true;
+      allow create, update: if isValidId(docId) && incoming() is map;
+      allow delete: if isValidId(docId);
+    }
+
+    // Secret code & claim token for lucky coupon (non-listable from public clients)
+    match /admin_lucky_secrets/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isValidId(docId) && incoming() is map;
+      allow delete: if isValidId(docId);
+    }
+
+    // Offer Banners (real-time image carousel & curated offer showcase)
+    match /offer_banners/{bannerId} {
+      allow list: if true;
+      allow get: if isValidId(bannerId);
+      allow create, update: if isValidId(bannerId) && isValidOfferBanner(incoming());
+      allow delete: if isValidId(bannerId);
+    }
+
+    // Active promotional offers
+    match /offers/{offerId} {
+      allow list: if true;
+      allow get: if isValidId(offerId);
+      allow create, update: if isValidId(offerId) && isValidOffer(incoming());
+      allow delete: if isValidId(offerId);
+    }
+
+    // Real-time Admin Notification Center feed
+    match /admin_notifications/{notifId} {
+      allow list: if true;
+      allow get: if isValidId(notifId);
+      allow create, update: if isValidId(notifId) && isValidAdminNotification(incoming());
+      allow delete: if isValidId(notifId);
+    }
+
+    // Shortcut download compact file backup (non-listable; accessed by exact doc ID)
+    match /shortcut_files/{fileId} {
+      allow get: if isValidId(fileId);
+      allow list: if false;
+      allow create, update: if isValidId(fileId) && isValidShortcutFile(incoming());
+      allow delete: if isValidId(fileId);
+    }
+
+    // Connection test doc
+    match /test/{docId} {
+      allow read, write: if isValidId(docId);
+    }
+  }
+}

@@ -1,0 +1,621 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Image as ImageIcon,
+  Upload,
+  PlusCircle,
+  Edit,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  CheckCircle,
+  X,
+  Eye,
+  EyeOff,
+  Tag,
+  Sparkles,
+} from 'lucide-react';
+import { useStore } from '../../context/StoreContext';
+import { OfferBanner } from '../../types';
+import { uploadMediaImage } from '../../utils/mediaStorage';
+
+interface BannerManagementViewProps {
+  onNotify: (msg: string, type?: 'success' | 'error') => void;
+}
+
+export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNotify }) => {
+  const {
+    offerBanners,
+    offers,
+    products,
+    categories,
+    settings,
+    addOfferBanner,
+    updateOfferBanner,
+    deleteOfferBanner,
+    updateSettings,
+  } = useStore();
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [showGalleryPicker, setShowGalleryPicker] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [subtitle, setSubtitle] = useState('');
+  const [ctaText, setCtaText] = useState('অফার দেখুন');
+  const [imageUrl, setImageUrl] = useState('');
+  const [linkedOfferId, setLinkedOfferId] = useState('');
+  const [targetCategory, setTargetCategory] = useState('');
+  const [sortOrder, setSortOrder] = useState('1');
+  const [autoSlideSec, setAutoSlideSec] = useState('5');
+  const [active, setActive] = useState(true);
+
+  const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const sortedBanners = useMemo(
+    () =>
+      [...(offerBanners || [])].sort(
+        (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
+      ),
+    [offerBanners]
+  );
+
+  // Build reusable photo gallery from existing products & offers
+  const galleryPhotos = useMemo(() => {
+    const items: { label: string; url: string; source: string }[] = [];
+    const seen = new Set<string>();
+    for (const o of offers || []) {
+      if (o.imageUrl && !seen.has(o.imageUrl)) {
+        seen.add(o.imageUrl);
+        items.push({ label: o.title, url: o.imageUrl, source: 'অফার' });
+      }
+    }
+    for (const p of products || []) {
+      const img = p.images?.[0];
+      if (img && !seen.has(img)) {
+        seen.add(img);
+        items.push({ label: p.nameBn, url: img, source: 'পণ্য' });
+      }
+    }
+    return items.slice(0, 36);
+  }, [products, offers]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setTitle('');
+    setSubtitle('');
+    setCtaText('অফার দেখুন');
+    setImageUrl('');
+    setLinkedOfferId('');
+    setTargetCategory('');
+    setSortOrder(String(sortedBanners.length + 1));
+    setAutoSlideSec('5');
+    setActive(true);
+    setShowGalleryPicker(false);
+  };
+
+  const handleOpenAdd = () => {
+    resetForm();
+    setShowForm(true);
+  };
+
+  const handleOpenEdit = (banner: OfferBanner) => {
+    setEditingId(banner.id);
+    setTitle(banner.title || '');
+    setSubtitle(banner.subtitle || '');
+    setCtaText(banner.ctaText || 'অফার দেখুন');
+    setImageUrl(banner.imageUrl || '');
+    setLinkedOfferId(banner.linkedOfferId || '');
+    setTargetCategory(banner.targetCategory || '');
+    setSortOrder(String(banner.sortOrder ?? 1));
+    setAutoSlideSec(String(banner.autoSlideSec ?? 5));
+    setActive(banner.active !== false);
+    setShowGalleryPicker(false);
+    setShowForm(true);
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      setIsUploading(true);
+      const url = await uploadMediaImage(file, 'banners');
+      setImageUrl(url);
+      onNotify('✓ ব্যানারের ছবি সফলভাবে প্রস্তুত হয়েছে!');
+    } catch (err: unknown) {
+      onNotify('ত্রুটি: ' + ((err as Error)?.message || 'ছবি আপলোড ব্যর্থ'), 'error');
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!imageUrl.trim()) {
+      onNotify('ত্রুটি: ব্যানারের জন্য একটি ছবি আপলোড করুন বা বাছাই করুন', 'error');
+      return;
+    }
+
+    try {
+      setIsSaving(true);
+      const payload: Partial<OfferBanner> = {
+        title: title.trim() || 'বিশেষ অফার',
+        subtitle: subtitle.trim(),
+        ctaText: ctaText.trim() || 'অফার দেখুন',
+        imageUrl: imageUrl.trim(),
+        linkedOfferId: linkedOfferId || '',
+        targetCategory: targetCategory || '',
+        sortOrder: Number(sortOrder) || 1,
+        autoSlideSec: Math.max(2, Number(autoSlideSec) || 5),
+        active,
+      };
+
+      if (editingId) {
+        await updateOfferBanner(editingId, payload);
+        onNotify('✓ ব্যানার আপডেট হয়েছে — কাস্টমারদের সাইটে সাথে সাথে লাইভ!');
+      } else {
+        await addOfferBanner(payload);
+        onNotify('✓ নতুন ব্যানার যুক্ত হয়েছে — সাথে সাথে লাইভ!');
+      }
+
+      setShowForm(false);
+      resetForm();
+    } catch (err: unknown) {
+      onNotify('ত্রুটি: ' + ((err as Error)?.message || 'ব্যানার সংরক্ষণ করা যায়নি'), 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleMove = async (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= sortedBanners.length) return;
+    const current = sortedBanners[index];
+    const swapWith = sortedBanners[targetIdx];
+    const orderA = Number(current.sortOrder) || index + 1;
+    const orderB = Number(swapWith.sortOrder) || targetIdx + 1;
+    const newOrderForCurrent = orderA === orderB ? targetIdx + 1 : orderB;
+    const newOrderForSwap = orderA === orderB ? index + 1 : orderA;
+
+    try {
+      await Promise.all([
+        updateOfferBanner(current.id, { sortOrder: newOrderForCurrent }),
+        updateOfferBanner(swapWith.id, { sortOrder: newOrderForSwap }),
+      ]);
+      onNotify('✓ ব্যানারের প্রদর্শনের ক্রম পরিবর্তন হয়েছে!');
+    } catch (err: unknown) {
+      onNotify('ত্রুটি: ' + ((err as Error)?.message || 'ক্রম পরিবর্তন ব্যর্থ'), 'error');
+    }
+  };
+
+  const handleToggleBannerActive = async (banner: OfferBanner) => {
+    try {
+      await updateOfferBanner(banner.id, { active: !banner.active });
+      onNotify(
+        !banner.active
+          ? `✓ "${banner.title || 'ব্যানার'}" চালু করা হয়েছে!`
+          : `ব্যানারটি সাময়িকভাবে বন্ধ করা হয়েছে।`
+      );
+    } catch (err: unknown) {
+      onNotify('ত্রুটি: ' + ((err as Error)?.message || 'স্ট্যাটাস পরিবর্তন ব্যর্থ'), 'error');
+    }
+  };
+
+  const handleToggleGlobalSlider = async () => {
+    try {
+      const next = settings.offerBannerEnabled === false;
+      await updateSettings({ offerBannerEnabled: next });
+      onNotify(next ? '✓ হোমপেজ ব্যানার স্লাইডার চালু হয়েছে!' : 'হোমপেজ ব্যানার স্লাইডার বন্ধ করা হয়েছে।');
+    } catch (err: unknown) {
+      onNotify('ত্রুটি: ' + ((err as Error)?.message || 'সেটিংস সেভ ব্যর্থ'), 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Header Control Bar */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h3 className="font-black text-base text-gray-900 flex items-center gap-2">
+            <ImageIcon className="w-5 h-5 text-emerald-700" />
+            <span>ব্যানার ম্যানেজমেন্ট (Banner Management)</span>
+          </h3>
+          <p className="text-xs text-gray-500 mt-0.5">
+            ব্যানার আপলোড, পণ্য/অফারের ছবি ব্যবহার, ক্রম সাজানো ও স্লাইড সময় নিয়ন্ত্রণ করুন। ক্লিক করলে কাস্টমার অফার পেজে যাবে।
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleGlobalSlider}
+            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+              settings.offerBannerEnabled !== false
+                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                : 'bg-gray-100 text-gray-600 border-gray-300'
+            }`}
+          >
+            {settings.offerBannerEnabled !== false ? '● স্লাইডার চালু (ON)' : '○ স্লাইডার বন্ধ (OFF)'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAdd}
+            className="px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>নতুন ব্যানার যোগ</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Add / Edit Form */}
+      {showForm && (
+        <form
+          onSubmit={handleSave}
+          className="bg-white rounded-2xl p-4 sm:p-5 border-2 border-emerald-200 shadow-sm space-y-4 text-xs sm:text-sm"
+        >
+          <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+            <h4 className="font-black text-gray-900">
+              {editingId ? 'ব্যানার সম্পাদনা করুন' : 'নতুন ব্যানার তৈরি করুন'}
+            </h4>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              className="p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Image Upload + URL + Existing Product/Offer Gallery Picker */}
+          <div className="space-y-2">
+            <label className="block font-bold text-gray-800 text-xs">
+              ব্যানারের ছবি (নিজের ছবি আপলোড বা পণ্য/অফার থেকে বাছাই করুন) <span className="text-rose-500">*</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                placeholder="https://... অথবা নিচে আপলোড/বাছাই করুন"
+                className="flex-1 min-w-[200px] px-3 py-2 border border-gray-300 rounded-xl text-xs"
+              />
+              <label className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer text-xs">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{isUploading ? 'আপলোড হচ্ছে...' : 'ছবি আপলোড'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileUpload}
+                  className="sr-only"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowGalleryPicker((p) => !p)}
+                className="px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer text-xs"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                <span>পণ্য/অফার থেকে ছবি নিন ({galleryPhotos.length})</span>
+              </button>
+            </div>
+
+            {showGalleryPicker && (
+              <div className="bg-slate-50 border border-gray-200 rounded-xl p-3 space-y-2">
+                <p className="text-[11px] font-bold text-gray-600">
+                  যেকোনো একটি ছবিতে ক্লিক করলে ব্যানারে যুক্ত হবে:
+                </p>
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-48 overflow-y-auto">
+                  {galleryPhotos.map((item, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => {
+                        setImageUrl(item.url);
+                        setShowGalleryPicker(false);
+                      }}
+                      className={`group rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
+                        imageUrl === item.url
+                          ? 'border-emerald-600 ring-2 ring-emerald-500'
+                          : 'border-gray-200 hover:border-emerald-400'
+                      }`}
+                    >
+                      <img
+                        src={item.url}
+                        alt={item.label}
+                        className="w-full aspect-square object-cover"
+                      />
+                      <span className="block px-1 py-0.5 text-[9px] font-bold truncate bg-white text-gray-700">
+                        {item.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {imageUrl && (
+              <div className="relative rounded-xl overflow-hidden border border-emerald-200 max-h-44 bg-gray-100">
+                <img src={imageUrl} alt="Banner preview" className="w-full h-40 object-cover" />
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">ব্যানারের শিরোনাম (Title)</label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="যেমন: সুন্দরবনের খাঁটি মধুতে বিশাল ছাড়!"
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">বাটন লেখা (CTA Text)</label>
+              <input
+                type="text"
+                value={ctaText}
+                onChange={(e) => setCtaText(e.target.value)}
+                placeholder="অফার দেখুন"
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-gray-700 mb-1 text-xs">সংক্ষিপ্ত বিবরণ (Subtitle)</label>
+            <input
+              type="text"
+              value={subtitle}
+              onChange={(e) => setSubtitle(e.target.value)}
+              placeholder="ক্লিক করে সকল অফার দেখে নিন..."
+              className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">
+                ক্লিক করলে যে অফার খুলবে (Offer Link)
+              </label>
+              <select
+                value={linkedOfferId}
+                onChange={(e) => setLinkedOfferId(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs bg-white font-semibold"
+              >
+                <option value="">সকল চালু থাকা অফার পেজ</option>
+                {(offers || []).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.title} {o.active ? '(চালু)' : '(বন্ধ)'}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">
+                বিকল্প ক্যাটাগরি (ঐচ্ছিক)
+              </label>
+              <select
+                value={targetCategory}
+                onChange={(e) => setTargetCategory(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs bg-white"
+              >
+                <option value="">কোনোটি নয়</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.nameBn}>
+                    {c.nameBn}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">প্রদর্শনের ক্রম (Order)</label>
+              <input
+                type="number"
+                min="1"
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">অটো স্লাইড সময় (সেকেন্ড)</label>
+              <input
+                type="number"
+                min="2"
+                max="30"
+                value={autoSlideSec}
+                onChange={(e) => setAutoSlideSec(e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs font-bold"
+              />
+            </div>
+            <label className="col-span-2 sm:col-span-1 flex items-center gap-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl cursor-pointer text-xs font-bold text-emerald-950">
+              <input
+                type="checkbox"
+                checked={active}
+                onChange={(e) => setActive(e.target.checked)}
+                className="w-4 h-4 accent-emerald-700"
+              />
+              <span>ব্যানার চালু রাখুন (ON)</span>
+            </label>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                resetForm();
+              }}
+              className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              বাতিল
+            </button>
+            <button
+              type="submit"
+              disabled={isSaving || isUploading}
+              className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <CheckCircle className="w-4 h-4" />
+              <span>{isSaving ? 'সংরক্ষণ হচ্ছে...' : editingId ? 'ব্যানার আপডেট করুন' : 'ব্যানার সেভ করুন'}</span>
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Existing Banners List */}
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-gray-200 shadow-xs space-y-3">
+        <h4 className="font-black text-sm text-gray-900">
+          সক্রিয় ও সংরক্ষিত ব্যানার ({sortedBanners.length} টি)
+        </h4>
+
+        {sortedBanners.length === 0 ? (
+          <div className="text-center py-8 text-gray-500 text-xs space-y-2 border-2 border-dashed border-gray-200 rounded-xl">
+            <ImageIcon className="w-8 h-8 text-gray-300 mx-auto" />
+            <p className="font-semibold text-gray-700">এখনো কোনো ব্যানার যোগ করা হয়নি</p>
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="px-4 py-2 bg-emerald-700 text-white font-bold rounded-xl text-xs cursor-pointer"
+            >
+              প্রথম ব্যানার যোগ করুন
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {sortedBanners.map((banner, idx) => {
+              const linkedOffer = (offers || []).find((o) => o.id === banner.linkedOfferId);
+              return (
+                <div
+                  key={banner.id}
+                  className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    banner.active ? 'bg-white border-emerald-200' : 'bg-gray-50 border-gray-200 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-24 h-14 rounded-lg overflow-hidden border border-gray-200 shrink-0 bg-gray-100">
+                      <img
+                        src={banner.imageUrl}
+                        alt={banner.title}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-0.5 text-xs">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-black text-[10px]">
+                          #{idx + 1}
+                        </span>
+                        <h5 className="font-black text-gray-900 truncate">{banner.title || 'ব্যানার'}</h5>
+                      </div>
+                      {banner.subtitle && (
+                        <p className="text-[11px] text-gray-500 truncate">{banner.subtitle}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-600">
+                        <span>স্লাইড: {banner.autoSlideSec || 5}s</span>
+                        {linkedOffer && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">
+                            <Tag className="w-2.5 h-2.5" />
+                            {linkedOffer.title}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => handleMove(idx, -1)}
+                      className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                      title="উপরে তুলুন"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === sortedBanners.length - 1}
+                      onClick={() => handleMove(idx, 1)}
+                      className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-100 disabled:opacity-30 cursor-pointer"
+                      title="নিচে নামান"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleToggleBannerActive(banner)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer flex items-center gap-1 ${
+                        banner.active
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-gray-200 text-gray-700 border-gray-300'
+                      }`}
+                    >
+                      {banner.active ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                      <span>{banner.active ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(banner)}
+                      className="p-1.5 text-blue-600 hover:bg-blue-50 border border-blue-200 rounded-lg cursor-pointer"
+                      title="এডিট"
+                    >
+                      <Edit className="w-3.5 h-3.5" />
+                    </button>
+
+                    {confirmDeleteId === banner.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deleteOfferBanner(banner.id);
+                              setConfirmDeleteId(null);
+                              onNotify('✓ ব্যানারটি স্থায়ীভাবে মুছে ফেলা হয়েছে!');
+                            } catch (err: unknown) {
+                              onNotify('ত্রুটি: ' + ((err as Error)?.message || 'মুছতে ব্যর্থ'), 'error');
+                            }
+                          }}
+                          className="px-2 py-1 bg-rose-600 text-white text-[10px] font-black rounded-lg cursor-pointer"
+                        >
+                          নিশ্চিত
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 bg-gray-200 text-gray-700 text-[10px] font-bold rounded-lg cursor-pointer"
+                        >
+                          না
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(banner.id)}
+                        className="p-1.5 text-rose-600 hover:bg-rose-50 border border-rose-200 rounded-lg cursor-pointer"
+                        title="মুছুন"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

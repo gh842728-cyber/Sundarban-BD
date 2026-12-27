@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "SUNDARBAN BD — বাংলাদেশ এর অনলাইন মার্কেটপ্লেস",
+  "short_name": "SUNDARBAN BD",
+  "description": "পাইকগাছা ও বাংলাদেশের বিশ্বস্ত অনলাইন মার্কেটপ্লেস। ঘরে বসে বাজার করুন।",
+  "theme_color": "#064e3b",
+  "background_color": "#ffffff",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

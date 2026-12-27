@@ -1,0 +1,329 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "An e-commerce product available in SUNDARBAN BD marketplace",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "nameBn": { "type": "string", "maxLength": 300 },
+        "nameEn": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 5000 },
+        "regularPrice": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "customPriceLabel": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 120 },
+        "stockQuantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "images": { "type": "string" },
+        "sizes": { "type": "string" },
+        "colors": { "type": "string" },
+        "isHidden": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 40 },
+        "isAvailable": { "type": "boolean" },
+        "shopName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["nameBn", "salePrice"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "A customer order submitted in SUNDARBAN BD",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 200 },
+        "mobileNumber": { "type": "string", "maxLength": 40 },
+        "district": { "type": "string", "maxLength": 80 },
+        "upazila": { "type": "string", "maxLength": 80 },
+        "union": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 200 },
+        "deliveryCharge": { "type": "number" },
+        "grandTotal": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 40 },
+        "paymentStatus": { "type": "string", "maxLength": 40 },
+        "transactionId": { "type": "string", "maxLength": 120 },
+        "paymentSenderNumber": { "type": "string", "maxLength": 40 },
+        "paymentVerifiedAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 40 },
+        "viewedByAdmin": { "type": "boolean" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["customerName", "mobileNumber", "grandTotal"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review and star rating",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productNameBn": { "type": "string", "maxLength": 300 },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["productId", "customerName", "rating", "comment"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Live chat message between customer and store admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sender": { "type": "string", "maxLength": 32 },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "text": { "type": "string", "maxLength": 2000 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["text"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category definition",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "nameBn": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "icon": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["nameBn"]
+    },
+    "FAQItem": {
+      "title": "FAQItem",
+      "description": "Store knowledge base Q&A",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "question": { "type": "string", "maxLength": 500 },
+        "answer": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["question", "answer"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Marketplace global settings such as WhatsApp number, Flash Sale, Offer Banner toggle, Custom Domain and Facebook URL",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "maxLength": 120 },
+        "whatsappNumber": { "type": "string", "maxLength": 40 },
+        "officialPhone": { "type": "string", "maxLength": 40 },
+        "facebookPageUrl": { "type": "string", "maxLength": 400 },
+        "offerBannerEnabled": { "type": "boolean" },
+        "customDomainUrl": { "type": "string", "maxLength": 200 },
+        "seoSettings": { "type": "string" },
+        "shortcutDownload": { "type": "string" }
+      }
+    },
+    "ShortcutFile": {
+      "title": "ShortcutFile",
+      "description": "Uploaded shortcut download binary backup for cross-instance persistence",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "mimeType": { "type": "string", "maxLength": 150 },
+        "fileSize": { "type": "number" },
+        "dataBase64": { "type": "string", "maxLength": 900000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["fileName", "mimeType", "dataBase64"]
+    },
+    "OfferBanner": {
+      "title": "OfferBanner",
+      "description": "Promotional Offer Banner slide with image, linked offer, and sort order",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 300 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "badgeText": { "type": "string", "maxLength": 120 },
+        "ctaText": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 600000 },
+        "linkedOfferId": { "type": "string", "maxLength": 128 },
+        "targetCategory": { "type": "string", "maxLength": 150 },
+        "productIds": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "autoSlideSec": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["imageUrl", "active"]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional offer campaign with linked products and ON/OFF visibility",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 300 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "badgeText": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "imageUrl": { "type": "string", "maxLength": 600000 },
+        "offerPrice": { "type": "number" },
+        "regularPrice": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "productIds": { "type": "string" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["title", "active"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Real-time order and stock notifications for admin dashboard",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 300 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["type", "title", "read"]
+    },
+    "LoginHistory": {
+      "title": "LoginHistory",
+      "description": "Admin login security audit logs",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "ip": { "type": "string", "maxLength": 80 },
+        "success": { "type": "boolean" }
+      }
+    },
+    "AdminSession": {
+      "title": "AdminSession",
+      "description": "Verified admin authentication sessions shared across instances",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 40 },
+        "expiresAt": { "type": "number" }
+      }
+    },
+    "AdminProductCost": {
+      "title": "AdminProductCost",
+      "description": "Admin-only purchase price per product for profit calculation",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "purchasePrice": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["purchasePrice"]
+    },
+    "AdminOrderCost": {
+      "title": "AdminOrderCost",
+      "description": "Admin-only snapshot of order purchase cost at order time",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "totalCost": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["totalCost"]
+    },
+    "LuckyCoupon": {
+      "title": "LuckyCoupon",
+      "description": "Single-winner live scratch-off lucky coupon public campaign status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 300 },
+        "discountType": { "type": "string", "maxLength": 32 },
+        "discountValue": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "isClaimed": { "type": "boolean" },
+        "claimedByName": { "type": "string", "maxLength": 150 },
+        "claimedAt": { "type": "string", "maxLength": 64 },
+        "isRedeemed": { "type": "boolean" }
+      },
+      "required": ["title", "discountValue"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Products available in marketplace"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Customer orders"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Customer reviews and star ratings"
+    },
+    "/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Chat messages"
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Marketplace product categories"
+    },
+    "/faq/{faqId}": {
+      "schema": "FAQItem",
+      "description": "FAQ items for customers"
+    },
+    "/settings/{settingId}": {
+      "schema": "Settings",
+      "description": "Store settings including WhatsApp, Flash Sale and Facebook"
+    },
+    "/login_history/{logId}": {
+      "schema": "LoginHistory",
+      "description": "Admin login security audit history"
+    },
+    "/admin_sessions/{sessionId}": {
+      "schema": "AdminSession",
+      "description": "Shared admin session tokens"
+    },
+    "/admin_product_costs/{productId}": {
+      "schema": "AdminProductCost",
+      "description": "Admin-only product purchase costs"
+    },
+    "/admin_order_costs/{orderId}": {
+      "schema": "AdminOrderCost",
+      "description": "Admin-only order purchase cost snapshots"
+    },
+    "/lucky_coupons/{docId}": {
+      "schema": "LuckyCoupon",
+      "description": "Single-winner scratch-off lucky coupon campaign"
+    },
+    "/offer_banners/{bannerId}": {
+      "schema": "OfferBanner",
+      "description": "Promotional offer banner slides shown on storefront"
+    },
+    "/offers/{offerId}": {
+      "schema": "Offer",
+      "description": "Active promotional offers and linked products"
+    },
+    "/admin_notifications/{notifId}": {
+      "schema": "AdminNotification",
+      "description": "Admin real-time notification feed"
+    },
+    "/shortcut_files/{fileId}": {
+      "schema": "ShortcutFile",
+      "description": "Uploaded shortcut download binary backup for cross-instance persistence"
+    }
+  }
+}
