@@ -210,8 +210,8 @@ export function showBrowserNotification(title: string, options?: NotificationOpt
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
 
     const notifOptions: NotificationOptions = {
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
+      icon: '/pwa-192x192.png?v=20261227',
+      badge: '/pwa-192x192.png?v=20261227',
       requireInteraction: true,
       data: { url: '/#admin' },
       ...options,

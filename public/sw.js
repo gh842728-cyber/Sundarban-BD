@@ -38,8 +38,8 @@ self.addEventListener('push', (event) => {
     event.waitUntil(
       self.registration.showNotification(title, {
         body,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        icon: '/pwa-192x192.png?v=20261227',
+        badge: '/pwa-192x192.png?v=20261227',
         tag: data.tag || 'sundarban-order-alert',
         renotify: true,
         requireInteraction: true,
@@ -57,8 +57,8 @@ self.addEventListener('message', (event) => {
     const { title, options } = event.data;
     event.waitUntil(
       self.registration.showNotification(title || 'SUNDARBAN BD', {
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        icon: '/pwa-192x192.png?v=20261227',
+        badge: '/pwa-192x192.png?v=20261227',
         renotify: true,
         ...(options || {}),
       })

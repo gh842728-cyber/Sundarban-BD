@@ -30,7 +30,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const appIconSrc =
     settings.logoUrl && settings.logoUrl.trim() !== '' && settings.logoUrl !== '/logo.png'
       ? settings.logoUrl
-      : '/pwa-192x192.png';
+      : '/pwa-192x192.png?v=20261227';
   const standaloneInstallUrl =
     typeof window !== 'undefined' && !window.location.hostname.includes('ais-dev-')
       ? `${window.location.origin}/?install=1`
@@ -64,7 +64,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   alt={brandName}
                   className="w-full h-full object-contain rounded-xl"
                   onError={(e) => {
-                    (e.target as HTMLImageElement).src = '/pwa-192x192.png';
+                    (e.target as HTMLImageElement).src = '/pwa-192x192.png?v=20261227';
                   }}
                 />
               </div>

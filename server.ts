@@ -1189,7 +1189,8 @@ async function startServer() {
   const injectDynamicSeoHtml = (html: string, req: Request): string => {
     const baseUrl = getCanonicalSeoBaseUrl(req);
     const seo = getSeoConfigSnapshot();
-    const logoUrlRaw = String((db.settings as any)?.logoUrl || '/logo.png').trim();
+    const rawLogoSetting = String((db.settings as any)?.logoUrl || '/logo.png').trim();
+    const logoUrlRaw = rawLogoSetting === '/logo.png' ? '/logo.png?v=20261227' : rawLogoSetting;
     const absoluteLogoUrl = /^https?:\/\//i.test(logoUrlRaw)
       ? logoUrlRaw
       : `${baseUrl}${logoUrlRaw.startsWith('/') ? '' : '/'}${logoUrlRaw}`;
@@ -1342,9 +1343,9 @@ async function startServer() {
       !/\.svg(\?|$)/i.test(customLogo);
 
     const icons: Array<{ src: string; sizes: string; type: string; purpose: string }> = [
-      { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: '/pwa-512x512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/pwa-192x192.png?v=20261227', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-512x512.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/pwa-512x512-maskable.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ];
 
     if (hasCustomPng) {
@@ -1394,14 +1395,22 @@ async function startServer() {
       scope: '/admin',
       lang: 'bn',
       icons: [
-        { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-        { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-        { src: '/pwa-512x512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        { src: '/pwa-192x192.png?v=20261227', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512-maskable.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
       ],
     });
   });
 
-  app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', index: false }));
+  app.use(express.static(path.join(__dirname, 'public'), {
+    maxAge: '1h',
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (/(logo|pwa-192x192|pwa-512x512|pwa-512x512-maskable|apple-touch-icon)\.png$/i.test(filePath) || filePath.endsWith('sw.js')) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      }
+    },
+  }));
 
   // CORS, Cache-Control & Gzip Compression for all /api endpoints
   app.use('/api', (req: Request, res: Response, next: () => void) => {

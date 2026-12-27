@@ -333,14 +333,23 @@ function MarketplaceMain() {
       const ogUrlMeta = document.querySelector('meta[property="og:url"]');
       if (ogUrlMeta) ogUrlMeta.setAttribute('content', canonicalUrl);
 
-      const logoRaw = String(settings.logoUrl || '/logo.png').trim();
+      const rawSettingLogo = String(settings.logoUrl || '/logo.png').trim();
+      const logoRaw = rawSettingLogo === '/logo.png' ? '/logo.png?v=20261227' : rawSettingLogo;
       const absoluteLogo = /^https?:\/\//i.test(logoRaw)
         ? logoRaw
         : `${canonicalBase}${logoRaw.startsWith('/') ? '' : '/'}${logoRaw}`;
       setMetaTag('property', 'og:image', absoluteLogo);
       setMetaTag('name', 'twitter:image', absoluteLogo);
-      setMetaTag('name', 'application-name', settings.brandName || 'SUNDARBAN BD');
-      setMetaTag('name', 'apple-mobile-web-app-title', settings.brandName || 'SUNDARBAN BD');
+      setMetaTag(
+        'name',
+        'application-name',
+        isStandaloneAdminApp ? `${settings.brandName || 'SUNDARBAN BD'} Admin` : settings.brandName || 'SUNDARBAN BD'
+      );
+      setMetaTag(
+        'name',
+        'apple-mobile-web-app-title',
+        isStandaloneAdminApp ? 'SBD Admin' : settings.brandName || 'SUNDARBAN BD'
+      );
 
       const faviconLink = document.querySelector('link[rel="icon"]');
       if (faviconLink && logoRaw) {

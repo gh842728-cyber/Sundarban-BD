@@ -32,11 +32,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       ? 96
       : 120;
 
-  // Official logo image uploaded by the user
-  const logoSrc =
-    customLogoUrl && customLogoUrl.trim() !== ''
-      ? customLogoUrl
-      : '/logo.png';
+  // Official logo image uploaded by the user (versioned to bypass stale browser/app cache)
+  const rawLogo = customLogoUrl && customLogoUrl.trim() !== '' ? customLogoUrl.trim() : '/logo.png';
+  const logoSrc = rawLogo === '/logo.png' ? '/logo.png?v=20261227' : rawLogo;
 
   return (
     <div className={`inline-flex items-center gap-2.5 ${className}`}>
