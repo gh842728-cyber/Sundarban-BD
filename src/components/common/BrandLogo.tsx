@@ -45,7 +45,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           src={logoSrc}
           alt="SUNDARBAN BD Official Marketplace Logo"
           style={{ width: `${pixelSize}px`, height: `${pixelSize}px` }}
-          className="rounded-full object-cover shrink-0 shadow-md ring-2 ring-emerald-600/30 transition-transform duration-200 hover:scale-105 select-none"
+          className="rounded-full bg-white object-contain p-0.5 shrink-0 shadow-md ring-2 ring-emerald-600/30 transition-transform duration-200 hover:scale-105 select-none"
           onError={() => setImgError(true)}
         />
       ) : (
