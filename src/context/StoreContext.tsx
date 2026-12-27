@@ -1532,13 +1532,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     connectSse();
 
-    const deltaInterval = setInterval(checkServerDelta, 3000);
+    const deltaInterval = setInterval(checkServerDelta, 15000);
     const fullInterval = setInterval(() => {
       if (document.visibilityState === 'visible' && navigator.onLine !== false) refreshData();
-    }, 45000);
+    }, 5 * 60 * 1000);
 
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAtRef.current > 4000) {
+      if (document.visibilityState === 'visible' && Date.now() - lastRefreshAtRef.current > 15000) {
         refreshData();
         if (!evtSource) connectSse();
       }

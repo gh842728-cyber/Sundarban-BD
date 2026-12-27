@@ -21,8 +21,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'nav',
   className = '',
 }) => {
-  const { isInstalled, isInstallable, isIOS, isInIframe, showGuideModal, setShowGuideModal, install } =
-    usePWAInstall();
+  const {
+    isInstalled,
+    isInstallable,
+    isIOS,
+    isAndroid,
+    isInAppBrowser,
+    chromeIntentUrl,
+    isInIframe,
+    showGuideModal,
+    setShowGuideModal,
+    install,
+  } = usePWAInstall();
   const { settings } = useStore();
 
   const brandName = (settings.brandName || 'SUNDARBAN BD').trim();
@@ -34,7 +44,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const standaloneInstallUrl =
     typeof window !== 'undefined' && !window.location.hostname.includes('ais-dev-')
       ? `${window.location.origin}/?install=1`
-      : 'https://ais-pre-5zoo23bjm3zi27f3cqrmhh-538159876968.asia-east1.run.app/?install=1';
+      : 'https://sundarban-bd.onrender.com/?install=1';
 
   // If already installed and running as standalone app, hide install buttons
   if (isInstalled) {
@@ -117,6 +127,29 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <p className="text-[11px] text-emerald-700 font-semibold mt-1.5">
                   ইনস্টল করার পরেও সব পণ্য, দাম ও অর্ডারের লাইভ আপডেট সবসময় চালু থাকবে!
                 </p>
+              </div>
+            )}
+
+            {/* When opened inside Facebook / Messenger / WhatsApp / Instagram in-app browser */}
+            {!isInstallable && isInAppBrowser && (
+              <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 text-center space-y-2.5">
+                <p className="text-xs font-black text-amber-950">
+                  Facebook/মেসেঞ্জারের ভেতর থেকে আসল অ্যাপ ইনস্টল হয় না—শুধু শর্টকাট হয়!
+                </p>
+                <p className="text-[11px] text-amber-900 leading-relaxed">
+                  {isAndroid
+                    ? 'নিচের বাটনে চাপ দিয়ে সরাসরি Google Chrome-এ খুলুন, তাহলে একদম আসল ফুল-স্ক্রিন অ্যাপ হিসেবে ফোনে ইনস্টল হবে:'
+                    : 'উপরে বা নিচের মেনু থেকে "Open in Safari" দিয়ে খুলুন, তারপর "Add to Home Screen" দিন।'}
+                </p>
+                {isAndroid && chromeIntentUrl && (
+                  <a
+                    href={chromeIntentUrl}
+                    className="w-full py-3.5 px-4 bg-gradient-to-r from-emerald-700 to-teal-700 hover:from-emerald-800 hover:to-teal-800 text-white font-black text-xs sm:text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2"
+                  >
+                    <Download className="w-4 h-4 text-amber-300" />
+                    <span>১-ক্লিকে Chrome-এ খুলে আসল অ্যাপ ইনস্টল করুন ↗</span>
+                  </a>
+                )}
               </div>
             )}
 

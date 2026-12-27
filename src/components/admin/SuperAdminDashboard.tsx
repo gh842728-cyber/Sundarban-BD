@@ -109,7 +109,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
   onPrintInvoice,
   standaloneMode = false,
 }) => {
-  const { isInstalled, isInstallable, install } = usePWAInstall();
+  const { isInstalled, isInstallable, isAndroid, isInAppBrowser, chromeIntentUrl, install } = usePWAInstall();
   const {
     products,
     categories,
@@ -488,6 +488,16 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 ? 'ব্লক সক্রিয় রয়েছে...'
                 : 'নিরাপদ লগইন করুন'}
             </button>
+
+            {standaloneMode && !isInstalled && isInAppBrowser && isAndroid && chromeIntentUrl && (
+              <a
+                href={chromeIntentUrl}
+                className="w-full py-2.5 px-3 bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs rounded-xl shadow-xs transition-colors flex items-center justify-center gap-2 text-center"
+              >
+                <Download className="w-4 h-4 shrink-0" />
+                <span>Chrome-এ খুলে আসল SBD Admin অ্যাপ ইনস্টল করুন ↗</span>
+              </a>
+            )}
 
             {standaloneMode && !isInstalled && isInstallable && (
               <button

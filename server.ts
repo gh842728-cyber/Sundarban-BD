@@ -510,8 +510,26 @@ async function bumpSyncMeta(reason: string): Promise<void> {
   }
 }
 
+let firestoreQuotaBackoffUntil = 0;
+function isFirestoreQuotaError(err: unknown): boolean {
+  const code = String((err as any)?.code || '').toLowerCase();
+  const msg = String((err as any)?.message || err || '').toLowerCase();
+  return code === 'resource-exhausted' || msg.includes('quota limit exceeded') || msg.includes('quota exceeded');
+}
+function tripFirestoreQuotaBackoff(source: string, err: unknown) {
+  const now = Date.now();
+  const wasActive = now < firestoreQuotaBackoffUntil;
+  firestoreQuotaBackoffUntil = now + 15 * 60 * 1000;
+  if (!wasActive) {
+    console.warn(`[Server] Firestore quota limit hit in ${source}; pausing background reads for 15m and serving live memory/local cache.`);
+  } else if (!isFirestoreQuotaError(err)) {
+    console.warn(`[Server] ${source} note:`, err);
+  }
+}
+
 async function syncWithFirestore(): Promise<void> {
   if (!firestoreDb) return;
+  if (Date.now() < firestoreQuotaBackoffUntil) return;
   if (inFlightSyncPromise) {
     await inFlightSyncPromise;
     return;
@@ -552,6 +570,29 @@ async function syncWithFirestore(): Promise<void> {
         getDocs(collection(firestoreDb, 'admin_notifications')),
       ]);
 
+      const settledResults = [
+        settingsRes,
+        syncMetaRes,
+        productsRes,
+        ordersRes,
+        reviewsRes,
+        categoriesRes,
+        faqRes,
+        messagesRes,
+        sellersRes,
+        luckyPubRes,
+        luckySecRes,
+        bannersRes,
+        offersRes,
+        notificationsRes,
+      ];
+      const quotaFailure = settledResults.find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected' && isFirestoreQuotaError(r.reason)
+      );
+      if (quotaFailure) {
+        tripFirestoreQuotaBackoff('syncWithFirestore', quotaFailure.reason);
+      }
+
       // If a write mutation happened while Firestore reads were in-flight, abort overwriting in-memory state with older snapshot
       if (mutationEpoch !== startEpoch) {
         return;
@@ -563,6 +604,7 @@ async function syncWithFirestore(): Promise<void> {
         }
       }
       lastFullSyncAt = Date.now();
+      lastSyncMetaCheckAt = Date.now();
 
       let productsSeeded = false;
       let categoriesSeeded = false;
@@ -832,6 +874,14 @@ function startFirestoreRealtimeListeners() {
   if (!firestoreDb || serverListenersStarted) return;
   serverListenersStarted = true;
 
+  const handleServerSnapshotError = (label: string, e: any) => {
+    if (isFirestoreQuotaError(e)) {
+      tripFirestoreQuotaBackoff(`${label} onSnapshot`, e);
+    } else {
+      console.warn(`[Server] ${label} onSnapshot note:`, e?.message);
+    }
+  };
+
   try {
     onSnapshot(doc(firestoreDb, 'settings', 'general'), (snap: any) => {
       if (snap.exists()) {
@@ -843,7 +893,7 @@ function startFirestoreRealtimeListeners() {
           broadcastLiveEvent('settings');
         }
       }
-    }, (e: any) => console.warn('[Server] settings onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('settings', e));
 
     onSnapshot(collection(firestoreDb, 'products'), (snapshot: any) => {
       const remoteProds: any[] = [];
@@ -858,7 +908,7 @@ function startFirestoreRealtimeListeners() {
         saveDatabase(db);
         broadcastLiveEvent('products');
       }
-    }, (e: any) => console.warn('[Server] products onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('products', e));
 
     onSnapshot(collection(firestoreDb, 'orders'), (snapshot: any) => {
       const remoteOrders: any[] = [];
@@ -873,7 +923,7 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('orders');
-    }, (e: any) => console.warn('[Server] orders onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('orders', e));
 
     onSnapshot(collection(firestoreDb, 'categories'), (snapshot: any) => {
       const remoteCats: any[] = [];
@@ -887,7 +937,7 @@ function startFirestoreRealtimeListeners() {
         saveDatabase(db);
         broadcastLiveEvent('categories');
       }
-    }, (e: any) => console.warn('[Server] categories onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('categories', e));
 
     onSnapshot(collection(firestoreDb, 'faq'), (snapshot: any) => {
       const remoteFaq: any[] = [];
@@ -901,7 +951,7 @@ function startFirestoreRealtimeListeners() {
         saveDatabase(db);
         broadcastLiveEvent('faq');
       }
-    }, (e: any) => console.warn('[Server] faq onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('faq', e));
 
     onSnapshot(collection(firestoreDb, 'messages'), (snapshot: any) => {
       const remoteMsgs: any[] = [];
@@ -914,7 +964,7 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('messages');
-    }, (e: any) => console.warn('[Server] messages onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('messages', e));
 
     onSnapshot(collection(firestoreDb, 'reviews'), (snapshot: any) => {
       const remoteRevs: any[] = [];
@@ -927,7 +977,7 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('reviews');
-    }, (e: any) => console.warn('[Server] reviews onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('reviews', e));
 
     onSnapshot(doc(firestoreDb, 'lucky_coupons', 'current'), (snap: any) => {
       if (snap.exists()) {
@@ -945,7 +995,7 @@ function startFirestoreRealtimeListeners() {
         saveDatabase(db);
         broadcastLiveEvent('lucky_coupon');
       }
-    }, (e: any) => console.warn('[Server] lucky_coupons onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('lucky_coupons', e));
 
     onSnapshot(collection(firestoreDb, 'offer_banners'), (snapshot: any) => {
       const remoteBanners: any[] = [];
@@ -958,7 +1008,7 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('offer_banners');
-    }, (e: any) => console.warn('[Server] offer_banners onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('offer_banners', e));
 
     onSnapshot(collection(firestoreDb, 'offers'), (snapshot: any) => {
       const remoteOffers: any[] = [];
@@ -971,7 +1021,7 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('offers');
-    }, (e: any) => console.warn('[Server] offers onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('offers', e));
 
     onSnapshot(collection(firestoreDb, 'admin_notifications'), (snapshot: any) => {
       const remoteNotifs: any[] = [];
@@ -984,17 +1034,21 @@ function startFirestoreRealtimeListeners() {
       lastFullSyncAt = Date.now();
       saveDatabase(db);
       broadcastLiveEvent('admin_notifications');
-    }, (e: any) => console.warn('[Server] admin_notifications onSnapshot note:', e?.message));
+    }, (e: any) => handleServerSnapshotError('admin_notifications', e));
   } catch (err) {
     console.warn('[Server] startFirestoreRealtimeListeners note:', err);
   }
 }
 
 let inFlightFreshCheck: Promise<void> | null = null;
+const SYNC_META_CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 min safety check (onSnapshot handles <200ms live sync)
+const FULL_SYNC_STALE_INTERVAL_MS = 30 * 60 * 1000; // 30 min full-collection safety parity
+
 async function ensureFreshFromFirestore(force = false) {
   if (!firestoreDb) return;
   const now = Date.now();
-  if (!force && now - lastSyncMetaCheckAt < 2500) return;
+  if (now < firestoreQuotaBackoffUntil) return;
+  if (!force && now - lastSyncMetaCheckAt < SYNC_META_CHECK_INTERVAL_MS) return;
   if (inFlightFreshCheck) {
     await inFlightFreshCheck;
     return;
@@ -1005,12 +1059,16 @@ async function ensureFreshFromFirestore(force = false) {
       const metaSnap = await getDoc(doc(firestoreDb, 'settings', 'sync_meta'));
       const remoteNonce = metaSnap.exists() ? String(metaSnap.data()?.nonce || '') : '';
       const nonceChanged = Boolean(remoteNonce) && remoteNonce !== localSyncNonce;
-      const stale = Date.now() - lastFullSyncAt > 45000;
+      const stale = Date.now() - lastFullSyncAt > FULL_SYNC_STALE_INTERVAL_MS;
       if (force || nonceChanged || stale) {
         await syncWithFirestore();
       }
     } catch (e) {
-      console.warn('[Server] sync_meta check note:', e);
+      if (isFirestoreQuotaError(e)) {
+        tripFirestoreQuotaBackoff('sync_meta check', e);
+      } else {
+        console.warn('[Server] sync_meta check note:', e);
+      }
     } finally {
       inFlightFreshCheck = null;
     }
@@ -1067,10 +1125,10 @@ async function startServer() {
   syncWithFirestore()
     .catch((err) => console.warn('[Server] initial sync note:', err))
     .finally(() => startFirestoreRealtimeListeners());
-  // Gentle 120s safety parity interval (live changes flow in <200ms via onSnapshot + API mutations)
+  // Gentle 30m 1-doc sync_meta safety check (live changes flow in <200ms via onSnapshot + SSE)
   setInterval(() => {
-    syncWithFirestore().catch((err) => console.warn('[Server] sync interval note:', err));
-  }, 120000);
+    ensureFreshFromFirestore(false).catch((err) => console.warn('[Server] sync interval note:', err));
+  }, 30 * 60 * 1000);
 
   // Generous limit for product photos and base64 uploads
   app.use(express.json({ limit: '50mb' }));
@@ -1402,6 +1460,24 @@ async function startServer() {
     });
   });
 
+  // Android Digital Asset Links for full-screen Trusted Web Activity (APK without browser bar)
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    res.status(200).json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.onrender.sundarban_bd.twa',
+          sha256_cert_fingerprints: [
+            'C6:61:ED:03:96:4B:D3:7A:F3:E5:82:C4:58:C1:EB:16:62:65:79:04:25:95:57:E5:A5:AA:8B:77:43:B1:46:21',
+          ],
+        },
+      },
+    ]);
+  });
+
   app.use(express.static(path.join(__dirname, 'public'), {
     maxAge: '1h',
     index: false,
@@ -1511,7 +1587,7 @@ async function startServer() {
     });
   });
 
-  // Ultra-lightweight sync fingerprint (~250 bytes); checks 1-doc sync_meta at most every 2.5s for cross-container freshness
+  // Ultra-lightweight sync fingerprint from RAM (~250 bytes); 0 Firestore reads during normal operation
   app.get('/api/sync-check', async (_req: Request, res: Response) => {
     await ensureFreshFromFirestore();
     res.json(getSyncSignatures());

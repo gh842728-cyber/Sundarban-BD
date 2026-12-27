@@ -24,6 +24,9 @@ export function usePWAInstall() {
     return false;
   });
   const [isIOS, setIsIOS] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
+  const [isInAppBrowser, setIsInAppBrowser] = useState(false);
+  const [chromeIntentUrl, setChromeIntentUrl] = useState('');
   const [isInIframe, setIsInIframe] = useState(false);
   const [showGuideModal, setShowGuideModal] = useState(false);
 
@@ -67,7 +70,22 @@ export function usePWAInstall() {
     const isIosDevice =
       /iphone|ipad|ipod/.test(userAgent) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroidDevice = /android/.test(userAgent);
+    const inApp = /fban|fbav|fb_iab|fbios|messenger|instagram|whatsapp|micromessenger|line\/|twitter|tiktok|bytedancewebview|snapchat/.test(
+      userAgent
+    );
     setIsIOS(isIosDevice);
+    setIsAndroid(isAndroidDevice);
+    setIsInAppBrowser(inApp);
+    try {
+      const host = window.location.host;
+      const pathname = window.location.pathname || '/';
+      const safePath = pathname.startsWith('/') ? pathname : `/${pathname}`;
+      const targetSearch = '?install=1';
+      setChromeIntentUrl(
+        `intent://${host}${safePath}${targetSearch}#Intent;scheme=https;package=com.android.chrome;end`
+      );
+    } catch {}
 
     const syncGlobalPrompt = () => {
       const promptEvent = (window as WindowWithPrompt).__sundarbanInstallPrompt;
@@ -133,6 +151,9 @@ export function usePWAInstall() {
     isInstallable,
     isInstalled,
     isIOS,
+    isAndroid,
+    isInAppBrowser,
+    chromeIntentUrl,
     isInIframe,
     showGuideModal,
     setShowGuideModal,

@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.onrender.sundarban_bd.twa",
+        "sha256_cert_fingerprints": ["C6:61:ED:03:96:4B:D3:7A:F3:E5:82:C4:58:C1:EB:16:62:65:79:04:25:95:57:E5:A5:AA:8B:77:43:B1:46:21"]
+      }
+    }]
