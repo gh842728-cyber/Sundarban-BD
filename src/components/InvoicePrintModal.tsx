@@ -1,8 +1,9 @@
 import React from 'react';
-import { X, Printer, Download, CheckCircle, ShieldCheck } from 'lucide-react';
+import { X, Printer, MessageCircle, ShieldCheck } from 'lucide-react';
 import { Order } from '../types';
 import { useStore } from '../context/StoreContext';
 import { BrandLogo } from './common/BrandLogo';
+import { buildWhatsAppChatUrl, cleanBdPhoneNumber } from '../utils/phoneUtils';
 
 interface InvoicePrintModalProps {
   order: Order | null;
@@ -14,33 +15,93 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ order, onC
 
   if (!order) return null;
 
+  const brandName = settings.brandName || 'SUNDARBAN BD';
+  const primaryPhone = cleanBdPhoneNumber(settings.officialPhone || '01932-813616');
+  const secondaryPhone = cleanBdPhoneNumber(settings.secondaryPhone || '01913178633');
+  const currency = settings.currencySymbol || '৳';
+
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleWhatsAppMemo = () => {
+    const itemLines = (order.items || [])
+      .map(
+        (item, i) =>
+          `${i + 1}. ${item.productNameBn} (${item.quantity} ${item.unit}) — ${currency}${
+            item.price * item.quantity
+          }`
+      )
+      .join('\n');
+    const deliveryLine =
+      order.deliveryChargeType === 'negotiable' || order.deliveryCharge === 0
+        ? 'আলোচনা সাপেক্ষে'
+        : `${currency}${order.deliveryCharge}`;
+    const discountLine =
+      order.discountAmount > 0 ? `\nছাড়: -${currency}${order.discountAmount}` : '';
+    const memoText = [
+      `🧾 *${brandName} — অফিসিয়াল ক্যাশ মেমো*`,
+      `অর্ডার আইডি: ${order.id}`,
+      `তারিখ: ${new Date(order.createdAt).toLocaleDateString('bn-BD')}`,
+      `গ্রাহক: ${order.customerName} (${order.mobileNumber})`,
+      `ঠিকানা: ${[order.houseRoadAddress, order.village, order.union, order.upazila, order.district]
+        .filter(Boolean)
+        .join(', ')}`,
+      '',
+      '*পণ্যের তালিকা:*',
+      itemLines,
+      '',
+      `সাবটোটাল: ${currency}${order.itemTotal}`,
+      `ডেলিভারি চার্জ: ${deliveryLine}${discountLine}`,
+      `*সর্বমোট: ${currency}${order.grandTotal}*`,
+      `পেমেন্ট: ${order.paymentMethod} (${order.paymentStatus})`,
+      `স্ট্যাটাস: ${order.status}`,
+      '',
+      `হটলাইন: ${primaryPhone}${secondaryPhone && secondaryPhone !== primaryPhone ? ` / ${secondaryPhone}` : ''}`,
+      `${brandName}-এর সাথে কেনাকাটার জন্য ধন্যবাদ!`,
+    ].join('\n');
+
+    window.open(
+      buildWhatsAppChatUrl(order.mobileNumber, memoText),
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 print:p-0 print:bg-white animate-fadeIn">
       <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden border border-gray-200 print:border-none print:shadow-none print:w-full print:max-w-none my-6">
         {/* Modal Toolbar (hidden when printing) */}
-        <div className="bg-gray-900 text-white p-4 flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-sm">ইনভয়েস / ক্যাশ মেমো প্রিন্ট</span>
-            <span className="text-xs bg-gray-800 text-amber-300 px-2 py-0.5 rounded-full">
+        <div className="bg-gray-900 text-white p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="font-bold text-xs sm:text-sm truncate">ইনভয়েস / ক্যাশ মেমো</span>
+            <span className="text-xs bg-gray-800 text-amber-300 px-2 py-0.5 rounded-full shrink-0">
               {order.id}
             </span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={handlePrint}
-              className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+              type="button"
+              onClick={handleWhatsAppMemo}
+              className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-gray-950 rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Printer className="w-4 h-4" />
-              <span>প্রিন্ট করুন (Ctrl + P)</span>
+              <MessageCircle className="w-4 h-4" />
+              <span>WhatsApp রসিদ</span>
             </button>
             <button
+              type="button"
+              onClick={handlePrint}
+              className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span className="hidden sm:inline">প্রিন্ট করুন</span>
+              <span className="sm:hidden">প্রিন্ট</span>
+            </button>
+            <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white"
+              className="p-1.5 rounded-full hover:bg-gray-800 text-gray-400 hover:text-white cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -55,13 +116,14 @@ export const InvoicePrintModal: React.FC<InvoicePrintModalProps> = ({ order, onC
               <BrandLogo size="lg" customLogoUrl={settings.logoUrl} />
               <div>
                 <h1 className="text-2xl font-black text-emerald-950 tracking-tight">
-                  SUNDARBAN <span className="text-amber-600">BD</span>
+                  {brandName}
                 </h1>
                 <p className="text-xs text-gray-600 font-semibold">
-                  বাংলাদেশের অনলাইন মার্কেটপ্লেস
+                  {settings.tagline || 'বাংলাদেশের অনলাইন মার্কেটপ্লেস'}
                 </p>
                 <p className="text-[11px] text-gray-500">
-                  পাইকগাছা উপজেলা, খুলনা • মোবাইল: 01932-813616 / 01913178633
+                  মোবাইল: {primaryPhone}
+                  {secondaryPhone && secondaryPhone !== primaryPhone ? ` / ${secondaryPhone}` : ''}
                 </p>
               </div>
             </div>

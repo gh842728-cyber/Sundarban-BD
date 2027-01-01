@@ -2,6 +2,7 @@ import React from 'react';
 import { Phone, Facebook, Truck, ShieldCheck, Mail, MapPin } from 'lucide-react';
 import { BrandLogo } from './common/BrandLogo';
 import { useStore } from '../context/StoreContext';
+import { useLanguage } from '../context/LanguageContext';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { ShortcutDownloadButton } from './common/ShortcutDownloadButton';
 import { buildWhatsAppChatUrl, cleanBdPhoneNumber } from '../utils/phoneUtils';
@@ -24,6 +25,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenLegal,
 }) => {
   const { settings } = useStore();
+  const { t } = useLanguage();
   const hotlinePrimary = cleanBdPhoneNumber(settings.officialPhone || '01932-813616');
   const hotlineSecondary = cleanBdPhoneNumber(settings.secondaryPhone || '01913178633');
   const hotlinePrimaryHref = `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`;
@@ -80,34 +82,34 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Quick Links */}
           <div className="space-y-3">
-            <h4 className="font-extrabold text-sm text-white tracking-wide">কুইক মেন্যু</h4>
+            <h4 className="font-extrabold text-sm text-white tracking-wide">{t('কুইক মেন্যু', 'Quick Links')}</h4>
             <ul className="space-y-2">
               <li>
                 <button
                   onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                   className="hover:text-amber-400 transition-colors cursor-pointer"
                 >
-                  হোমপেজ
+                  {t('হোমপেজ', 'Home')}
                 </button>
               </li>
               <li>
                 <button onClick={onOpenTracking} className="hover:text-amber-400 transition-colors cursor-pointer">
-                  লাইভ অর্ডার ট্র্যাকিং
+                  {t('লাইভ অর্ডার ট্র্যাকিং', 'Live Order Tracking')}
                 </button>
               </li>
               <li>
                 <button onClick={onOpenChat} className="hover:text-amber-400 transition-colors cursor-pointer">
-                  সরাসরি লাইভ চ্যাট
+                  {t('সরাসরি লাইভ চ্যাট', 'Live Chat')}
                 </button>
               </li>
               <li>
                 <button onClick={onOpenNotice} className="hover:text-amber-400 transition-colors cursor-pointer">
-                  স্বাগতম বার্তা
+                  {t('স্বাগতম বার্তা', 'Welcome Notice')}
                 </button>
               </li>
               <li>
                 <button onClick={onOpenSeller} className="hover:text-amber-400 transition-colors cursor-pointer">
-                  🏪 সেলার কর্নার (দোকানদার)
+                  {t('সেলার কর্নার (দোকানদার)', 'Seller Corner')}
                 </button>
               </li>
               <li>
@@ -118,26 +120,26 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Legal Policies */}
           <div className="space-y-3">
-            <h4 className="font-extrabold text-sm text-white tracking-wide">নীতিমালা ও শর্তাবলী</h4>
+            <h4 className="font-extrabold text-sm text-white tracking-wide">{t('নীতিমালা ও শর্তাবলী', 'Policies')}</h4>
             <ul className="space-y-2">
               <li>
                 <button onClick={handleOpenAbout} className="hover:text-emerald-400 transition-colors cursor-pointer">
-                  আমাদের সম্পর্কে
+                  {t('আমাদের সম্পর্কে', 'About Us')}
                 </button>
               </li>
               <li>
                 <button onClick={handleOpenPrivacy} className="hover:text-emerald-400 transition-colors cursor-pointer">
-                  গোপনীয়তা নীতি (Privacy)
+                  {t('গোপনীয়তা নীতি (Privacy)', 'Privacy Policy')}
                 </button>
               </li>
               <li>
                 <button onClick={handleOpenTerms} className="hover:text-emerald-400 transition-colors cursor-pointer">
-                  ব্যবহারের শর্তাবলী (Terms)
+                  {t('ব্যবহারের শর্তাবলী (Terms)', 'Terms & Conditions')}
                 </button>
               </li>
               <li>
                 <button onClick={handleOpenReturn} className="hover:text-emerald-400 transition-colors cursor-pointer">
-                  রিটার্ন ও রিফান্ড নীতি
+                  {t('রিটার্ন ও রিফান্ড নীতি', 'Return & Refund')}
                 </button>
               </li>
             </ul>
@@ -145,7 +147,7 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Contact & Delivery Zone */}
           <div className="space-y-3">
-            <h4 className="font-extrabold text-sm text-white tracking-wide">যোগাযোগ ও এলাকা</h4>
+            <h4 className="font-extrabold text-sm text-white tracking-wide">{t('যোগাযোগ ও এলাকা', 'Contact & Area')}</h4>
             <div className="space-y-2 text-xs">
               <div className="flex items-start gap-2 text-gray-300">
                 <MapPin className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />

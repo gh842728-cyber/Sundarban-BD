@@ -1,22 +1,32 @@
 import React from 'react';
 import { FestivalOccasion, FestivalStickerKey, FestivalTheme } from '../../types';
 
-export const FESTIVAL_THEMES: Record<
-  FestivalTheme,
-  {
-    label: string;
-    gradient: string;
-    buttonBg: string;
-    ring: string;
-    badgeBg: string;
-    softBg: string;
-    border: string;
-    accentText: string;
-    swatch: string;
-  }
-> = {
+export interface FestivalThemeConfig {
+  label: string;
+  gradient: string;
+  buttonBg: string;
+  ring: string;
+  badgeBg: string;
+  softBg: string;
+  border: string;
+  accentText: string;
+  swatch: string;
+  // Storefront Daraz-style template tokens
+  headerBg: string;
+  headerTopBg: string;
+  searchBtnBg: string;
+  accentBg: string;
+  accentBar: string;
+  priceText: string;
+  activeTile: string;
+  pageTint: string;
+  flashGradient: string;
+  patternDot: string;
+}
+
+export const FESTIVAL_THEMES: Record<FestivalTheme, FestivalThemeConfig> = {
   emerald: {
-    label: 'সুন্দরবন সবুজ',
+    label: 'ঈদ ও সুন্দরবন সবুজ',
     gradient: 'from-emerald-900 via-emerald-800 to-teal-700',
     buttonBg: 'from-emerald-700 to-teal-600',
     ring: 'border-amber-300',
@@ -25,6 +35,16 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-emerald-200',
     accentText: 'text-emerald-800',
     swatch: 'bg-emerald-700',
+    headerBg: 'bg-emerald-800',
+    headerTopBg: 'bg-emerald-950',
+    searchBtnBg: 'bg-amber-400 hover:bg-amber-300 text-emerald-950',
+    accentBg: 'bg-emerald-700 hover:bg-emerald-800 text-white',
+    accentBar: 'bg-emerald-700',
+    priceText: 'text-orange-600',
+    activeTile: 'bg-emerald-50 border-emerald-700 ring-2 ring-emerald-500/25',
+    pageTint: 'bg-[#f4f5f4]',
+    flashGradient: 'from-emerald-800 via-teal-700 to-emerald-900',
+    patternDot: 'rgba(251, 191, 36, 0.14)',
   },
   gold: {
     label: 'উৎসব সোনালি',
@@ -36,6 +56,16 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-amber-200',
     accentText: 'text-amber-800',
     swatch: 'bg-amber-500',
+    headerBg: 'bg-orange-600',
+    headerTopBg: 'bg-orange-800',
+    searchBtnBg: 'bg-amber-300 hover:bg-amber-200 text-orange-950',
+    accentBg: 'bg-orange-600 hover:bg-orange-700 text-white',
+    accentBar: 'bg-orange-500',
+    priceText: 'text-orange-600',
+    activeTile: 'bg-amber-50 border-orange-600 ring-2 ring-orange-400/30',
+    pageTint: 'bg-[#f8f5f1]',
+    flashGradient: 'from-orange-600 via-amber-500 to-orange-700',
+    patternDot: 'rgba(255, 255, 255, 0.18)',
   },
   crimson: {
     label: 'বৈশাখ ও বিজয় লাল',
@@ -47,6 +77,16 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-rose-200',
     accentText: 'text-red-800',
     swatch: 'bg-red-700',
+    headerBg: 'bg-red-700',
+    headerTopBg: 'bg-red-950',
+    searchBtnBg: 'bg-amber-300 hover:bg-amber-200 text-red-950',
+    accentBg: 'bg-red-700 hover:bg-red-800 text-white',
+    accentBar: 'bg-red-600',
+    priceText: 'text-red-600',
+    activeTile: 'bg-rose-50 border-red-600 ring-2 ring-red-400/30',
+    pageTint: 'bg-[#f7f3f3]',
+    flashGradient: 'from-red-700 via-rose-600 to-emerald-800',
+    patternDot: 'rgba(253, 224, 71, 0.15)',
   },
   rose: {
     label: 'ভালোবাসা গোলাপি',
@@ -58,9 +98,19 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-pink-200',
     accentText: 'text-rose-700',
     swatch: 'bg-pink-600',
+    headerBg: 'bg-rose-700',
+    headerTopBg: 'bg-rose-950',
+    searchBtnBg: 'bg-amber-300 hover:bg-amber-200 text-rose-950',
+    accentBg: 'bg-rose-600 hover:bg-rose-700 text-white',
+    accentBar: 'bg-rose-600',
+    priceText: 'text-rose-600',
+    activeTile: 'bg-pink-50 border-rose-600 ring-2 ring-rose-400/30',
+    pageTint: 'bg-[#f8f3f5]',
+    flashGradient: 'from-rose-700 via-pink-600 to-fuchsia-700',
+    patternDot: 'rgba(255, 255, 255, 0.16)',
   },
   indigo: {
-    label: 'রাতের চাঁদ নীল',
+    label: 'রমজান ও রাতের নীল',
     gradient: 'from-slate-900 via-indigo-900 to-blue-800',
     buttonBg: 'from-indigo-700 to-blue-700',
     ring: 'border-amber-300',
@@ -69,9 +119,19 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-indigo-200',
     accentText: 'text-indigo-800',
     swatch: 'bg-indigo-700',
+    headerBg: 'bg-indigo-900',
+    headerTopBg: 'bg-slate-950',
+    searchBtnBg: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
+    accentBg: 'bg-indigo-700 hover:bg-indigo-800 text-white',
+    accentBar: 'bg-indigo-700',
+    priceText: 'text-orange-600',
+    activeTile: 'bg-indigo-50 border-indigo-700 ring-2 ring-indigo-400/30',
+    pageTint: 'bg-[#f3f4f8]',
+    flashGradient: 'from-indigo-900 via-blue-800 to-slate-900',
+    patternDot: 'rgba(251, 191, 36, 0.15)',
   },
   teal: {
-    label: 'শান্ত টিল',
+    label: 'জুম্মা শান্ত টিল',
     gradient: 'from-teal-900 via-cyan-800 to-emerald-700',
     buttonBg: 'from-teal-700 to-cyan-600',
     ring: 'border-amber-300',
@@ -80,6 +140,16 @@ export const FESTIVAL_THEMES: Record<
     border: 'border-teal-200',
     accentText: 'text-teal-800',
     swatch: 'bg-teal-700',
+    headerBg: 'bg-teal-800',
+    headerTopBg: 'bg-teal-950',
+    searchBtnBg: 'bg-amber-300 hover:bg-amber-200 text-teal-950',
+    accentBg: 'bg-teal-700 hover:bg-teal-800 text-white',
+    accentBar: 'bg-teal-700',
+    priceText: 'text-orange-600',
+    activeTile: 'bg-teal-50 border-teal-700 ring-2 ring-teal-400/30',
+    pageTint: 'bg-[#f2f6f6]',
+    flashGradient: 'from-teal-800 via-cyan-800 to-emerald-800',
+    patternDot: 'rgba(253, 224, 71, 0.14)',
   },
 };
 

@@ -20,8 +20,12 @@ import {
   LogIn,
   LogOut,
   User,
+  Package,
+  Globe,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { useLanguage } from '../context/LanguageContext';
+import { useActiveStoreTheme } from '../utils/storeTheme';
 import { BrandLogo } from './common/BrandLogo';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { ShortcutDownloadButton } from './common/ShortcutDownloadButton';
@@ -38,6 +42,7 @@ interface HeaderProps {
   onOpenWishlist?: () => void;
   onOpenLuckyCoupon?: () => void;
   onOpenOfferPage?: () => void;
+  onOpenMyOrders?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -51,7 +56,10 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenWishlist,
   onOpenLuckyCoupon,
   onOpenOfferPage,
+  onOpenMyOrders,
 }) => {
+  const { lang, toggleLang, t } = useLanguage();
+  const storeTheme = useActiveStoreTheme();
   const {
     settings,
     cartCount,
@@ -125,7 +133,7 @@ export const Header: React.FC<HeaderProps> = ({
       : 'সারা বাংলাদেশ';
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-gray-200 shadow-2xs">
+    <header className={`sticky top-0 z-40 shadow-md ${storeTheme.config.headerBg} transition-colors duration-300`}>
       {/* Admin Active Control Strip */}
       {isAdmin && (
         <div className="bg-amber-400 text-gray-950 px-3 sm:px-6 py-1 text-xs font-bold flex items-center justify-between gap-2">
@@ -146,47 +154,47 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       )}
 
-      {/* Top Contact, Live Sync & Official Facebook Page Bar (Always Visible at Very Top) */}
-      <div className="bg-emerald-950 text-emerald-100 text-[11px] sm:text-xs py-1.5 px-3 sm:px-6">
-        <div className="w-full mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      {/* Top Contact, Live Sync & Official Facebook Page Bar (Festival-Themed) */}
+      <div className={`${storeTheme.config.headerTopBg} text-white/90 text-[11px] py-1 px-3 sm:px-6 transition-colors duration-300`}>
+        <div className="w-full mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold text-[10px] shrink-0 ${
                 connectionStatus === 'live'
-                  ? 'bg-emerald-800/80 text-emerald-200 border border-emerald-600/50'
+                  ? 'bg-white/15 text-white border border-white/20'
                   : connectionStatus === 'offline'
-                  ? 'bg-rose-700 text-white'
-                  : 'bg-amber-600 text-white'
+                  ? 'bg-rose-600 text-white'
+                  : 'bg-amber-500 text-gray-950'
               }`}
               title="রিয়েল-টাইম লাইভ আপডেট স্ট্যাটাস"
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   connectionStatus === 'live'
-                    ? 'bg-emerald-400'
+                    ? 'bg-emerald-300'
                     : connectionStatus === 'offline'
-                    ? 'bg-rose-200'
-                    : 'bg-amber-200'
+                    ? 'bg-rose-100'
+                    : 'bg-amber-100'
                 }`}
               />
               <span>
                 {connectionStatus === 'live'
-                  ? 'লাইভ'
+                  ? t('লাইভ', 'Live')
                   : connectionStatus === 'offline'
-                  ? 'অফলাইন'
-                  : 'সিঙ্ক হচ্ছে'}
+                  ? t('অফলাইন', 'Offline')
+                  : t('সিঙ্ক হচ্ছে', 'Syncing')}
               </span>
             </span>
-            <span className="font-medium text-amber-300 truncate">
-              ডেলিভারি: {deliveryZoneText}
+            <span className="font-medium text-amber-200 truncate">
+              {t('ডেলিভারি:', 'Delivery:')} {deliveryZoneText}
             </span>
-            <span className="hidden md:inline text-emerald-500/50">/</span>
+            <span className="hidden md:inline text-white/30">/</span>
             <button
               onClick={onOpenNotice}
-              className="hidden md:inline-flex items-center gap-1 text-emerald-200 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden md:inline-flex items-center gap-1 text-white/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Info className="w-3 h-3 text-amber-400" />
-              <span>স্বাগতম বার্তা</span>
+              <Info className="w-3 h-3 text-amber-300" />
+              <span>{t('স্বাগতম বার্তা', 'Notice')}</span>
             </button>
           </div>
 
@@ -196,150 +204,159 @@ export const Header: React.FC<HeaderProps> = ({
                 href={settings.facebookPageUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-blue-300 hover:text-white font-bold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-white hover:text-amber-200 font-bold transition-colors whitespace-nowrap"
                 title={settings.facebookPageName || 'অফিসিয়াল ফেসবুক পেজ'}
               >
-                <Facebook className="w-3.5 h-3.5 text-blue-400 fill-blue-400 shrink-0" />
+                <Facebook className="w-3.5 h-3.5 text-sky-300 fill-sky-300 shrink-0" />
                 <span>ফেসবুক পেজ</span>
               </a>
             )}
-            <span className="text-emerald-500/40">/</span>
+            <span className="text-white/30">/</span>
             <a
               href={whatsappHref}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-emerald-200 hover:text-amber-300 font-semibold transition-colors whitespace-nowrap tabular-nums"
+              className="inline-flex items-center gap-1 text-white/90 hover:text-amber-200 font-semibold transition-colors whitespace-nowrap tabular-nums"
               title={`হোয়াটসঅ্যাপ ও কল: ${whatsappDisplay}`}
             >
-              <MessageCircle className="w-3 h-3 text-emerald-400 shrink-0 sm:hidden" />
+              <MessageCircle className="w-3 h-3 text-emerald-300 shrink-0 sm:hidden" />
               <span className="hidden sm:inline font-normal">WhatsApp:</span>
               <span className="text-white">{whatsappDisplay}</span>
             </a>
-            <span className="text-emerald-500/40">/</span>
+            <span className="text-white/30">/</span>
             <a
               href={hotlineSecondaryHref || `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`}
-              className="inline-flex items-center gap-1 text-amber-300 hover:text-white font-semibold transition-colors whitespace-nowrap tabular-nums"
+              className="inline-flex items-center gap-1 text-amber-200 hover:text-white font-semibold transition-colors whitespace-nowrap tabular-nums"
               title={`হটলাইন কল করুন: ${hotlineSecondary}`}
             >
               <Phone className="w-3 h-3 shrink-0" />
               <span>{hotlineSecondary}</span>
             </a>
+            <span className="text-white/30">/</span>
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap"
+              title="ভাষা পরিবর্তন করুন (বাংলা / English)"
+            >
+              <Globe className="w-3 h-3 text-amber-200 shrink-0" />
+              <span>{lang === 'bn' ? 'EN' : 'বাং'}</span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Main Navigation Row */}
-      <div className="w-full mx-auto px-3 sm:px-6 py-2 sm:py-2.5">
-        <div className="flex items-center justify-between gap-2 sm:gap-4">
+      {/* Main Daraz-Style Navigation Row (Bold Search + Clean Icons) */}
+      <div className="w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-3">
+        <div className="flex items-center justify-between gap-2 sm:gap-5">
           {/* Brand Logo & Wordmark */}
           <div
             className="flex items-center cursor-pointer select-none min-w-0 shrink-0"
             onClick={handleLogoClick}
             title="SUNDARBAN BD"
           >
-            <BrandLogo size="sm" showText={true} customLogoUrl={settings.logoUrl} />
+            <BrandLogo size="sm" showText={true} textColor="text-white" customLogoUrl={settings.logoUrl} />
           </div>
 
-          {/* Desktop Unified Search Bar */}
-          <div className="hidden md:flex flex-1 max-w-md mx-2">
-            <div className="relative w-full">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="মুরগি, মাছ, শাকসবজি, চাল-ডাল খুঁজুন..."
-                className="w-full pl-9 pr-16 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white transition-all"
-              />
-              <Search className="w-4 h-4 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2" />
-              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={handleVoiceSearch}
-                  className={`p-1 rounded-lg transition-colors cursor-pointer ${
-                    isListening
-                      ? 'bg-rose-500 text-white animate-pulse'
-                      : 'text-gray-400 hover:text-emerald-700 hover:bg-emerald-50'
-                  }`}
-                  title={isListening ? 'কথা বলুন...' : 'ভয়েস সার্চ'}
-                >
-                  {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                </button>
-                {searchQuery && (
+          {/* Desktop Prominent Daraz-Style Search Bar */}
+          <div className="hidden md:flex flex-1 max-w-2xl">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+              className="flex w-full rounded-lg overflow-hidden bg-white shadow-sm"
+            >
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={t(
+                    'মুরগি, মাছ, শাকসবজি, চাল-ডাল, বই খুঁজুন...',
+                    'Search in SUNDARBAN BD...'
+                  )}
+                  className="w-full pl-3.5 pr-16 py-2.5 text-xs sm:text-sm text-gray-900 bg-white focus:outline-none placeholder:text-gray-400"
+                />
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
                   <button
-                    onClick={() => setSearchQuery('')}
-                    className="p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
-                    title="মুছুন"
+                    type="button"
+                    onClick={handleVoiceSearch}
+                    className={`p-1 rounded-md transition-colors cursor-pointer ${
+                      isListening
+                        ? 'bg-rose-500 text-white animate-pulse'
+                        : 'text-gray-400 hover:text-gray-700 hover:bg-gray-100'
+                    }`}
+                    title={isListening ? 'কথা বলুন...' : 'ভয়েস সার্চ'}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                   </button>
-                )}
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+                      title="মুছুন"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+              <button
+                type="submit"
+                className={`px-4 sm:px-5 ${storeTheme.config.searchBtnBg} font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors shrink-0`}
+                aria-label="খুঁজুন"
+              >
+                <Search className="w-4 h-4" />
+                <span className="hidden lg:inline">{t('খুঁজুন', 'Search')}</span>
+              </button>
+            </form>
           </div>
 
-          {/* Right Compact Controls */}
+          {/* Right High-Contrast Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden md:inline-flex items-center gap-1.5">
+            <div className="hidden xl:inline-flex items-center gap-1.5">
               <ShortcutDownloadButton variant="nav" />
               <PWAInstallButton variant="nav" />
             </div>
 
             <button
-              onClick={onOpenShare}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-gray-800 bg-amber-400/90 hover:bg-amber-400 rounded-xl transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
-              title="শেয়ার করুন"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">শেয়ার</span>
-            </button>
-
-            {onOpenOfferPage && activeOffersCount > 0 && (
-              <button
-                onClick={onOpenOfferPage}
-                className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl border border-rose-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                title="বিশেষ অফারসমূহ"
-              >
-                <Tag className="w-3.5 h-3.5" />
-                <span>অফার ({activeOffersCount})</span>
-              </button>
-            )}
-
-            <button
               onClick={onOpenTracking}
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:text-emerald-800 hover:bg-gray-100 rounded-xl border border-gray-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="অর্ডার ট্র্যাক করুন"
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/15 rounded-lg border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title={t('অর্ডার ট্র্যাক করুন', 'Track Order')}
             >
-              <Truck className="w-3.5 h-3.5 text-emerald-700" />
-              <span className="hidden lg:inline">অর্ডার ট্র্যাক</span>
+              <Truck className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden lg:inline">{t('ট্র্যাক', 'Track')}</span>
             </button>
 
             <button
               onClick={onOpenChat}
-              className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl border border-emerald-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/15 rounded-lg border border-white/20 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title="সরাসরি লাইভ চ্যাট"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">চ্যাট</span>
+              <MessageCircle className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden xl:inline">{t('চ্যাট', 'Chat')}</span>
             </button>
 
             <button
-              onClick={onOpenSeller}
-              className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-              title="সেলার কর্নার"
+              onClick={onOpenShare}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-gray-950 bg-amber-300 hover:bg-amber-200 rounded-lg transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              title="শেয়ার করুন"
             >
-              <Store className="w-3.5 h-3.5 text-amber-700" />
-              <span>সেলার</span>
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">{t('শেয়ার', 'Share')}</span>
             </button>
 
             {onOpenWishlist && (
               <button
                 onClick={onOpenWishlist}
-                className="relative p-2 text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors active:scale-95 cursor-pointer shrink-0"
+                className="relative p-2 text-white hover:bg-white/15 rounded-lg border border-white/20 transition-colors active:scale-95 cursor-pointer shrink-0"
                 title="পছন্দের তালিকা"
               >
-                <Heart className={`w-4 h-4 ${wishlistIds.length > 0 ? 'fill-rose-600 text-rose-600' : ''}`} />
+                <Heart className={`w-4 h-4 ${wishlistIds.length > 0 ? 'fill-rose-400 text-rose-400' : ''}`} />
                 {wishlistIds.length > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-rose-600 text-white font-bold text-[10px] min-w-4 h-4 rounded-full flex items-center justify-center px-1 tabular-nums">
+                  <span className="absolute -top-1 -right-1 bg-rose-500 text-white font-bold text-[10px] min-w-4 h-4 rounded-full flex items-center justify-center px-1 tabular-nums shadow">
                     {wishlistIds.length}
                   </span>
                 )}
@@ -348,38 +365,50 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={onOpenCart}
-              className="relative px-2.5 py-1.5 sm:px-3 text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-xl flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
-              title="শপিং কার্ট"
+              className="relative px-2.5 py-1.5 sm:px-3 text-white bg-white/15 hover:bg-white/25 border border-white/25 rounded-lg flex items-center gap-1.5 transition-colors active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+              title={t('শপিং কার্ট', 'Cart')}
             >
-              <ShoppingCart className="w-4 h-4 text-emerald-800" />
-              <span className="hidden sm:inline font-bold text-xs">কার্ট</span>
+              <ShoppingCart className="w-4 h-4 text-amber-300" />
+              <span className="hidden sm:inline font-bold text-xs">{t('কার্ট', 'Cart')}</span>
               {cartCount > 0 && (
-                <span className="bg-rose-600 text-white font-bold text-[10px] min-w-4 h-4 rounded-full flex items-center justify-center px-1 tabular-nums">
+                <span className="bg-amber-400 text-gray-950 font-black text-[10px] min-w-4 h-4 rounded-full flex items-center justify-center px-1 tabular-nums">
                   {cartCount}
                 </span>
               )}
             </button>
 
             {customerUser ? (
-              <div className="hidden sm:inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-xl bg-emerald-50 border border-emerald-200 shrink-0">
+              <div className="hidden sm:inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-lg bg-white/15 border border-white/25 shrink-0">
                 {customerUser.photoURL ? (
                   <img
                     src={customerUser.photoURL}
                     alt={customerUser.displayName || 'User'}
-                    className="w-5 h-5 rounded-full object-cover border border-emerald-300"
+                    className="w-5 h-5 rounded-full object-cover border border-amber-300"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <User className="w-4 h-4 text-emerald-700" />
+                  <User className="w-4 h-4 text-white" />
                 )}
-                <span className="hidden lg:inline text-[11px] font-bold text-emerald-950 max-w-20 truncate">
-                  {customerUser.displayName || customerUser.email?.split('@')[0] || 'ক্রেতা'}
-                </span>
+                {onOpenMyOrders ? (
+                  <button
+                    type="button"
+                    onClick={onOpenMyOrders}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-white hover:text-amber-200 cursor-pointer whitespace-nowrap"
+                    title={t('আমার অর্ডার দেখুন', 'View My Orders')}
+                  >
+                    <Package className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="hidden lg:inline">{t('অর্ডার', 'Orders')}</span>
+                  </button>
+                ) : (
+                  <span className="hidden lg:inline text-[11px] font-bold text-white max-w-20 truncate">
+                    {customerUser.displayName || customerUser.email?.split('@')[0] || 'ক্রেতা'}
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => signOutCustomer()}
-                  className="p-0.5 text-rose-600 hover:text-rose-800 cursor-pointer"
-                  title="লগআউট করুন"
+                  className="p-0.5 text-rose-200 hover:text-white cursor-pointer"
+                  title={t('লগআউট করুন', 'Logout')}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
@@ -388,28 +417,28 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => openLoginModal()}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl text-emerald-900 bg-white hover:bg-emerald-50 border border-emerald-300 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                title="Google দিয়ে লগইন করুন"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg text-white bg-white/15 hover:bg-white/25 border border-white/25 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                title={t('Google দিয়ে লগইন করুন', 'Sign in with Google')}
               >
-                <LogIn className="w-3.5 h-3.5 text-emerald-700" />
-                <span>লগইন</span>
+                <LogIn className="w-3.5 h-3.5 text-amber-300" />
+                <span>{t('লগইন', 'Login')}</span>
               </button>
             )}
 
             {isAdmin && (
               <button
                 onClick={onOpenAdmin}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl bg-emerald-800 text-white hover:bg-emerald-900 cursor-pointer whitespace-nowrap shrink-0"
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg bg-black/35 text-amber-300 hover:bg-black/50 cursor-pointer whitespace-nowrap shrink-0 border border-amber-300/30"
                 title="অ্যাডমিন ড্যাশবোর্ড"
               >
-                <Shield className="w-3.5 h-3.5 text-amber-300" />
+                <Shield className="w-3.5 h-3.5" />
                 <span>অ্যাডমিন</span>
               </button>
             )}
 
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 md:hidden text-gray-700 hover:text-emerald-800 rounded-xl hover:bg-gray-100 cursor-pointer shrink-0"
+              className="p-1.5 md:hidden text-white hover:bg-white/15 rounded-lg cursor-pointer shrink-0"
               aria-label="মেন্যু"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -417,28 +446,34 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        {/* Mobile Search Bar */}
-        <div className="mt-2 md:hidden">
-          <div className="relative w-full">
+        {/* Mobile Daraz-Style Prominent Search Bar */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
+          }}
+          className="mt-2 md:hidden flex w-full rounded-lg overflow-hidden bg-white shadow-sm"
+        >
+          <div className="relative flex-1 min-w-0">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="মুরগি, মাছ, শাকসবজি খুঁজুন..."
-              className="w-full pl-9 pr-14 py-1.5 text-xs bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
+              placeholder={t('মুরগি, মাছ, শাকসবজি, বই খুঁজুন...', 'Search in SUNDARBAN BD...')}
+              className="w-full pl-3 pr-14 py-2 text-xs text-gray-900 bg-white focus:outline-none placeholder:text-gray-400"
             />
-            <Search className="w-3.5 h-3.5 text-emerald-700 absolute left-3 top-1/2 -translate-y-1/2" />
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={handleVoiceSearch}
-                className={`p-1 rounded-lg ${isListening ? 'bg-rose-500 text-white animate-pulse' : 'text-gray-400'}`}
+                className={`p-1 rounded ${isListening ? 'bg-rose-500 text-white animate-pulse' : 'text-gray-400'}`}
                 title="ভয়েস সার্চ"
               >
                 {isListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
               </button>
               {searchQuery && (
                 <button
+                  type="button"
                   onClick={() => setSearchQuery('')}
                   className="p-1 text-gray-400"
                   title="মুছুন"
@@ -448,7 +483,14 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </div>
           </div>
-        </div>
+          <button
+            type="submit"
+            className={`px-3.5 ${storeTheme.config.searchBtnBg} flex items-center justify-center shrink-0 cursor-pointer`}
+            aria-label="খুঁজুন"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+        </form>
       </div>
 
       {/* Mobile Drawer Menu */}
@@ -567,35 +609,50 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
-          {/* Customer Login / Profile in Mobile Menu */}
+          {/* Customer Login / Profile + My Orders in Mobile Menu */}
           {customerUser ? (
-            <div className="flex items-center justify-between gap-2 py-2 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
-              <div className="flex items-center gap-2 min-w-0">
-                {customerUser.photoURL ? (
-                  <img
-                    src={customerUser.photoURL}
-                    alt={customerUser.displayName || 'User'}
-                    className="w-6 h-6 rounded-full object-cover border border-emerald-300 shrink-0"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <User className="w-4 h-4 text-emerald-700 shrink-0" />
-                )}
-                <span className="font-bold text-emerald-950 truncate">
-                  {customerUser.displayName || customerUser.email || 'লগইন করা আছে'}
-                </span>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2 py-2 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  {customerUser.photoURL ? (
+                    <img
+                      src={customerUser.photoURL}
+                      alt={customerUser.displayName || 'User'}
+                      className="w-6 h-6 rounded-full object-cover border border-emerald-300 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <User className="w-4 h-4 text-emerald-700 shrink-0" />
+                  )}
+                  <span className="font-bold text-emerald-950 truncate">
+                    {customerUser.displayName || customerUser.email || t('লগইন করা আছে', 'Signed in')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    signOutCustomer();
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shrink-0 cursor-pointer"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>{t('লগআউট', 'Logout')}</span>
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  signOutCustomer();
-                }}
-                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shrink-0 cursor-pointer"
-              >
-                <LogOut className="w-3 h-3" />
-                <span>লগআউট</span>
-              </button>
+              {onOpenMyOrders && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenMyOrders();
+                  }}
+                  className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-bold text-emerald-900 bg-emerald-100 hover:bg-emerald-200 rounded-xl cursor-pointer"
+                >
+                  <Package className="w-4 h-4" />
+                  <span>{t('আমার অর্ডারসমূহ দেখুন', 'View My Orders')}</span>
+                </button>
+              )}
             </div>
           ) : (
             <button

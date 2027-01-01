@@ -1,5 +1,6 @@
 import React, { Component, ReactNode, useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { StoreProvider, useStore } from './context/StoreContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { FlashSaleBanner } from './components/common/FlashSaleBanner';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -7,6 +8,7 @@ import { HeroBanner } from './components/HeroBanner';
 import { OfferBannerSlider } from './components/OfferBannerSlider';
 import { ProductCard } from './components/ProductCard';
 import { ServicesSection } from './components/ServicesSection';
+import { ReviewsShowcaseSection } from './components/ReviewsShowcaseSection';
 import { FacebookPageCard } from './components/FacebookPageCard';
 import { BrandLogo } from './components/common/BrandLogo';
 import { LiveSyncNotificationToast } from './components/common/LiveSyncNotificationToast';
@@ -15,6 +17,7 @@ import { ShareModal } from './components/ShareModal';
 import { AiShoppingAssistant } from './components/AiShoppingAssistant';
 import { FestivalGreetingWidget } from './components/FestivalGreetingWidget';
 import { buildWhatsAppChatUrl } from './utils/phoneUtils';
+import { useActiveStoreTheme } from './utils/storeTheme';
 import { Product, Order } from './types';
 
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -121,20 +124,66 @@ const LegalModal = lazyWithRetry(() =>
 const OfferShowcasePage = lazyWithRetry(() =>
   import('./components/OfferShowcasePage').then((m) => ({ default: m.OfferShowcasePage }))
 );
+const CustomerOrdersModal = lazyWithRetry(() =>
+  import('./components/CustomerOrdersModal').then((m) => ({ default: m.CustomerOrdersModal }))
+);
 import {
   Truck,
   ShieldCheck,
   CreditCard,
   Phone,
   PlusCircle,
-  Layers,
   Sparkles,
   Share2,
   Gift,
   Trophy,
   WifiOff,
   RefreshCw,
+  ShoppingBag,
+  Fish,
+  Drumstick,
+  Leaf,
+  Wheat,
+  Cake,
+  BookOpen,
+  Shirt,
+  Droplets,
+  Flame,
+  LayoutGrid,
+  ChevronRight,
+  Tag,
+  MessageCircle,
+  Clock,
 } from 'lucide-react';
+
+function getCategoryTileMeta(name: string) {
+  const s = name.toLowerCase();
+  if (/মুরগি|মাংস|beef|mutton|chicken|meat|ব্রয়লার/.test(s)) {
+    return { Icon: Drumstick, bg: 'bg-rose-50 text-rose-700 border-rose-200/80' };
+  }
+  if (/মাছ|fish|চিংড়ি|ইলিশ/.test(s)) {
+    return { Icon: Fish, bg: 'bg-sky-50 text-sky-700 border-sky-200/80' };
+  }
+  if (/সবজি|শাক|veg|ফল|fruit/.test(s)) {
+    return { Icon: Leaf, bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80' };
+  }
+  if (/চাল|ডাল|rice|grocery|গ্রোসারি|বাজার/.test(s)) {
+    return { Icon: Wheat, bg: 'bg-amber-50 text-amber-800 border-amber-200/80' };
+  }
+  if (/মধু|তেল|honey|oil|ঘি/.test(s)) {
+    return { Icon: Droplets, bg: 'bg-yellow-50 text-yellow-700 border-yellow-200/80' };
+  }
+  if (/বেকারি|কেক|ফাস্টফুড|bakery|cake|food|snacks|নাস্তা/.test(s)) {
+    return { Icon: Cake, bg: 'bg-orange-50 text-orange-700 border-orange-200/80' };
+  }
+  if (/বই|book|শিক্ষা/.test(s)) {
+    return { Icon: BookOpen, bg: 'bg-indigo-50 text-indigo-700 border-indigo-200/80' };
+  }
+  if (/পোশাক|কাপড়|fashion|cloth|শাড়ি|পাঞ্জাবি/.test(s)) {
+    return { Icon: Shirt, bg: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200/80' };
+  }
+  return { Icon: ShoppingBag, bg: 'bg-teal-50 text-teal-700 border-teal-200/80' };
+}
 
 // Popular search keywords that make the shopping experience fast and digital
 const DIGITAL_SEARCH_TAGS = [
@@ -155,6 +204,7 @@ function MarketplaceMain() {
     products,
     categories,
     offers,
+    offerBanners,
     faqList,
     searchQuery,
     setSearchQuery,
@@ -171,11 +221,14 @@ function MarketplaceMain() {
     connectionStatus,
     refreshData,
   } = useStore();
+  const { t, lang } = useLanguage();
+  const storeTheme = useActiveStoreTheme();
 
   // Modal States
   const [welcomeNoticeOpen, setWelcomeNoticeOpen] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [wishlistDrawerOpen, setWishlistDrawerOpen] = useState(false);
+  const [myOrdersOpen, setMyOrdersOpen] = useState(false);
   const [luckyCouponOpen, setLuckyCouponOpen] = useState(false);
   const [offerPageOpen, setOfferPageOpen] = useState(false);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
@@ -557,6 +610,27 @@ function MarketplaceMain() {
     return map;
   }, [visibleProducts]);
 
+  // Curated Flash Deals / Discounted Picks for Daraz-style top strip
+  const discountedDeals = useMemo(
+    () =>
+      visibleProducts
+        .filter((p) => p.regularPrice > p.salePrice && p.stockQuantity > 0)
+        .sort(
+          (a, b) =>
+            ((b.regularPrice - b.salePrice) / (b.regularPrice || 1)) -
+            ((a.regularPrice - a.salePrice) / (a.regularPrice || 1))
+        )
+        .slice(0, 6),
+    [visibleProducts]
+  );
+
+  const hasActiveOfferBanners = useMemo(
+    () =>
+      settings.offerBannerEnabled !== false &&
+      (offerBanners || []).some((b) => b.active && b.imageUrl && b.imageUrl.trim() !== ''),
+    [settings.offerBannerEnabled, offerBanners]
+  );
+
   // Dedicated Separate Admin App Mode (/admin) — zero storefront underneath, live sync 100% active
   if (isStandaloneAdminApp) {
     return (
@@ -621,7 +695,7 @@ function MarketplaceMain() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-gray-900 selection:bg-emerald-200">
+    <div className={`min-h-screen ${storeTheme.config.pageTint} transition-colors duration-300 flex flex-col font-sans text-gray-900 selection:bg-amber-200`}>
       {/* 1. Header Navigation */}
       <Header
         onOpenCart={() => setCartDrawerOpen(true)}
@@ -633,6 +707,7 @@ function MarketplaceMain() {
         onOpenShare={() => handleTriggerShare()}
         onOpenWishlist={() => setWishlistDrawerOpen(true)}
         onOpenLuckyCoupon={() => setLuckyCouponOpen(true)}
+        onOpenMyOrders={() => setMyOrdersOpen(true)}
         onOpenOfferPage={() => {
           setSelectedOfferId(null);
           setOfferPageOpen(true);
@@ -678,40 +753,210 @@ function MarketplaceMain() {
       />
 
       <div className="flex-1 w-full mx-auto pb-20 sm:pb-12">
-        {/* 1.2 Non-Blocking Inline Festival Greeting Bar (opens full-screen greeting card) */}
+        {/* 1.2 Non-Blocking Inline Festival Greeting Ribbon (patterned with active festival theme & stickers) */}
         <ModalErrorBoundary>
           <FestivalGreetingWidget />
         </ModalErrorBoundary>
 
-        {/* 1.5 Dynamic Admin-Managed Offer Banner Slider */}
-        <OfferBannerSlider
-          onOpenOfferPage={(id) => {
-            setSelectedOfferId(id || null);
-            setOfferPageOpen(true);
-          }}
-        />
+        {/* 1.4 Top Horizontal Scrollable Category Strip (Daraz/Shopee Quick-Nav Style) */}
+        <section className="px-3 sm:px-6 pt-2.5">
+          <div className="bg-white rounded-xl border border-gray-200/80 shadow-xs px-2.5 py-2 flex items-center gap-2">
+            <div className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-black shrink-0 ${storeTheme.config.softBg} ${storeTheme.config.accentText}`}>
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>{t('ক্যাটাগরি', 'Categories')}</span>
+            </div>
 
-        {/* 2. Hero Banner */}
-        <HeroBanner
-          onOpenAdmin={() => setAdminOpen(true)}
-          onOpenChat={() => setLiveChatOpen(true)}
-          onOpenShare={() => handleTriggerShare()}
-          onOpenOfferPage={() => {
-            setSelectedOfferId(null);
-            setOfferPageOpen(true);
-          }}
-        />
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory('all');
+                  document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all shrink-0 whitespace-nowrap cursor-pointer ${
+                  selectedCategory === 'all'
+                    ? `${storeTheme.config.accentBg} border-transparent shadow-2xs`
+                    : 'bg-gray-50 hover:bg-gray-100 text-gray-800 border-gray-200/80'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>{t('সকল পণ্য', 'All')}</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                    selectedCategory === 'all' ? 'bg-white/20 text-white' : 'bg-gray-200/80 text-gray-600'
+                  }`}
+                >
+                  {visibleProducts.length}
+                </span>
+              </button>
+
+              {categories.map((cat) => {
+                const count = categoryCounts[cat.nameBn] || 0;
+                const { Icon } = getCategoryTileMeta(cat.nameBn || cat.nameEn || '');
+                const isActive = selectedCategory === cat.nameBn;
+                const catLabel = lang === 'en' && cat.nameEn?.trim() ? cat.nameEn : cat.nameBn;
+                return (
+                  <button
+                    key={`topcat-${cat.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCategory(cat.nameBn);
+                      document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all shrink-0 whitespace-nowrap cursor-pointer ${
+                      isActive
+                        ? `${storeTheme.config.accentBg} font-bold border-transparent shadow-2xs`
+                        : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-200/80'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0 opacity-85" />
+                    <span>{catLabel}</span>
+                    {count > 0 && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-500'
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* 1.5 Full-Width Main Offer Banner Slider or Brand Hero */}
+        <section className="px-3 sm:px-6 pt-3">
+          {hasActiveOfferBanners ? (
+            <OfferBannerSlider
+              embedded={true}
+              onOpenOfferPage={(id) => {
+                setSelectedOfferId(id || null);
+                setOfferPageOpen(true);
+              }}
+            />
+          ) : (
+            <HeroBanner
+              embedded={true}
+              onOpenAdmin={() => setAdminOpen(true)}
+              onOpenChat={() => setLiveChatOpen(true)}
+              onOpenShare={() => handleTriggerShare()}
+              onOpenOfferPage={() => {
+                setSelectedOfferId(null);
+                setOfferPageOpen(true);
+              }}
+            />
+          )}
+        </section>
+
+        {/* 1.8 Compact Daraz-Style Quick Service Icon Bar */}
+        <section className="px-3 sm:px-6 mt-3">
+          <div className="bg-white rounded-xl border border-gray-200/80 shadow-xs p-2 sm:p-2.5 grid grid-cols-3 sm:grid-cols-6 gap-1.5 sm:gap-2">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-gray-50/80 text-center sm:text-left">
+              <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${storeTheme.config.softBg} ${storeTheme.config.accentText}`}>
+                <Truck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('দ্রুত ডেলিভারি', 'Fast Delivery')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-gray-500 truncate">৳২০ / ৳৫০</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-gray-50/80 text-center sm:text-left">
+              <span className="w-8 h-8 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <CreditCard className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('ক্যাশ অন ডেলিভারি', 'COD Available')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-gray-500 truncate">{t('হাতে পেয়ে দিন', 'Pay on hand')}</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedOfferId(null);
+                setOfferPageOpen(true);
+              }}
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-rose-50/70 hover:bg-rose-100/70 transition-colors cursor-pointer text-center sm:text-left"
+            >
+              <span className="w-8 h-8 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                <Tag className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('বিশেষ অফার', 'Special Offers')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-rose-700 font-semibold truncate">
+                  {offers.filter((o) => o.active).length > 0
+                    ? t(`${offers.filter((o) => o.active).length} টি চালু`, `${offers.filter((o) => o.active).length} Live`)
+                    : t('দেখুন', 'Explore')}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleTriggerTracking()}
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-sky-50/70 hover:bg-sky-100/70 transition-colors cursor-pointer text-center sm:text-left"
+            >
+              <span className="w-8 h-8 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('অর্ডার ট্র্যাক', 'Track Order')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-gray-500 truncate">{t('অবস্থান দেখুন', 'Check status')}</p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLiveChatOpen(true)}
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-emerald-50/70 hover:bg-emerald-100/70 transition-colors cursor-pointer text-center sm:text-left"
+            >
+              <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <MessageCircle className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('লাইভ চ্যাট', 'Live Chat')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-gray-500 truncate">{t('সাপোর্ট নিন', 'Instant help')}</p>
+              </div>
+            </button>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-1.5 p-2 rounded-lg bg-orange-50/70 text-center sm:text-left">
+              <span className="w-8 h-8 rounded-full bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
+                <Clock className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[10px] sm:text-[11px] font-bold text-gray-900 leading-tight truncate">
+                  {t('ফাস্টফুড সময়', 'Fast Food')}
+                </p>
+                <p className="text-[9px] sm:text-[10px] text-gray-500 truncate">৯:৩০ – ৬:৩০</p>
+              </div>
+            </div>
+          </div>
+        </section>
 
         {/* 2.1 Live Single-Winner Lucky Scratch-Off Coupon Banner */}
         {luckyCoupon && luckyCoupon.active && (
           <section className="px-3 sm:px-6 my-3">
-            <div className="bg-gradient-to-r from-emerald-900 via-emerald-800 to-amber-700 text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-amber-300/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className={`bg-gradient-to-r ${storeTheme.config.gradient} text-white rounded-xl p-3.5 sm:p-4 shadow-sm border border-amber-300/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}>
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-amber-400 text-emerald-950 flex items-center justify-center shrink-0 shadow-sm">
+                <div className="w-10 h-10 rounded-xl bg-amber-400 text-gray-950 flex items-center justify-center shrink-0 shadow-sm">
                   {luckyCoupon.isClaimed ? (
-                    <Trophy className="w-6 h-6" />
+                    <Trophy className="w-5 h-5" />
                   ) : (
-                    <Gift className="w-6 h-6" />
+                    <Gift className="w-5 h-5" />
                   )}
                 </div>
                 <div>
@@ -723,7 +968,7 @@ function MarketplaceMain() {
                       {luckyCoupon.isClaimed ? 'বিজয়ী নির্ধারিত ✓' : '১ জন পাবেন'}
                     </span>
                   </div>
-                  <p className="text-xs text-emerald-50 font-medium mt-0.5">
+                  <p className="text-xs text-white/90 font-medium mt-0.5">
                     {myLuckyClaim && myLuckyClaim.id === luckyCoupon.id
                       ? `🎉 অভিনন্দন! আপনি কোড (${myLuckyClaim.code}) জিতেছেন — চেকআউটে ব্যবহার করুন!`
                       : luckyCoupon.isClaimed
@@ -739,7 +984,7 @@ function MarketplaceMain() {
               <button
                 type="button"
                 onClick={() => setLuckyCouponOpen(true)}
-                className="w-full sm:w-auto px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs sm:text-sm rounded-xl shadow-sm transition-transform active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto px-4 py-2 bg-amber-400 hover:bg-amber-300 text-gray-950 font-black text-xs sm:text-sm rounded-lg shadow-sm transition-transform active:scale-95 shrink-0 cursor-pointer whitespace-nowrap"
               >
                 {luckyCoupon.isClaimed ? 'বিজয়ী দেখুন ➔' : '🪙 এখনই ঘষে জিতুন ➔'}
               </button>
@@ -747,22 +992,22 @@ function MarketplaceMain() {
           </section>
         )}
 
-        {/* 3. Digital Trending Search Suggestions */}
-        <section className="px-3 sm:px-6 my-2">
-          <div className="bg-white p-3 rounded-2xl border border-gray-200/80 shadow-xs flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-bold text-emerald-900 flex items-center gap-1.5 shrink-0">
+        {/* 3. Slim Trending Search Suggestions */}
+        <section className="px-3 sm:px-6 my-2.5">
+          <div className="bg-white px-3 py-2 rounded-xl border border-gray-200/80 shadow-2xs flex items-center gap-2 text-xs">
+            <span className={`font-bold flex items-center gap-1 shrink-0 ${storeTheme.config.accentText}`}>
               <Sparkles className="w-3.5 h-3.5 text-amber-500 fill-amber-400" />
-              <span>ডিজিটাল সার্চ:</span>
+              <span className="hidden sm:inline">{t('জনপ্রিয় সার্চ:', 'Trending:')}</span>
             </span>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none flex-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none flex-1">
               {DIGITAL_SEARCH_TAGS.map((tag) => (
                 <button
                   key={tag}
                   onClick={() => setSearchQuery(tag)}
-                  className={`px-3 py-1 rounded-full text-xs font-medium shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
                     searchQuery === tag
-                      ? 'bg-emerald-800 text-white font-bold'
-                      : 'bg-emerald-50/80 hover:bg-emerald-100 text-emerald-950 border border-emerald-200'
+                      ? `${storeTheme.config.accentBg} font-bold`
+                      : 'bg-gray-100 hover:bg-gray-200/80 text-gray-700'
                   }`}
                 >
                   {tag}
@@ -772,117 +1017,127 @@ function MarketplaceMain() {
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="text-rose-600 font-bold hover:underline shrink-0 text-[11px] ml-auto cursor-pointer whitespace-nowrap"
+                className="text-rose-600 font-bold hover:underline shrink-0 text-[11px] cursor-pointer whitespace-nowrap"
               >
-                ফিল্টার ক্লিয়ার করুন (×)
+                {t('মুছুন ×', 'Clear ×')}
               </button>
             )}
           </div>
         </section>
 
-        {/* 4. Category Filter Carousel / Bar */}
-        <section className="px-3 sm:px-6 my-3">
-          <div className="flex items-center justify-between mb-2.5">
-            <h2 className="text-sm sm:text-base font-extrabold text-gray-900 flex items-center gap-2">
-              <Layers className="w-4 h-4 text-emerald-700" />
-              <span>পণ্য ক্যাটাগরি</span>
-            </h2>
-            {selectedCategory !== 'all' && (
-              <button
-                onClick={() => setSelectedCategory('all')}
-                className="text-xs text-emerald-700 font-bold hover:underline cursor-pointer"
-              >
-                সকল ক্যাটাগরি দেখুন
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-            <button
-              onClick={() => setSelectedCategory('all')}
-              className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all shadow-xs cursor-pointer shrink-0 ${
-                selectedCategory === 'all'
-                  ? 'bg-emerald-800 text-white shadow-emerald-800/20'
-                  : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-              }`}
-            >
-              সকল পণ্য ({visibleProducts.length})
-            </button>
-            {categories.map((cat) => {
-              const count = categoryCounts[cat.nameBn] || 0;
-              return (
+        {/* 4. Daraz-Style White Flash Sale Card Container (only when real discounted products exist) */}
+        {selectedCategory === 'all' && !searchQuery.trim() && discountedDeals.length > 0 && visibleProducts.length > discountedDeals.length && (
+          <section className="px-3 sm:px-6 my-3.5">
+            <div className="bg-white rounded-xl border border-gray-200/80 shadow-xs overflow-hidden">
+              <div className="px-3.5 sm:px-4 py-2.5 border-b border-gray-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`w-1.5 h-5 rounded-full shrink-0 ${storeTheme.config.accentBar}`} />
+                  <Flame className={`w-4 h-4 shrink-0 ${storeTheme.config.priceText}`} />
+                  <h2 className={`text-sm sm:text-base font-black truncate ${storeTheme.config.priceText}`}>
+                    {t('ফ্ল্যাশ সেল / আজকের ছাড়', 'Flash Sale')}
+                  </h2>
+                  <span className={`hidden sm:inline-block text-[10px] font-bold px-2 py-0.5 rounded ${storeTheme.config.softBg} ${storeTheme.config.accentText}`}>
+                    {t('চলমান ছাড়', 'On Sale Now')}
+                  </span>
+                </div>
                 <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategory(cat.nameBn)}
-                  className={`px-4 py-2 rounded-2xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all shadow-xs cursor-pointer shrink-0 ${
-                    selectedCategory === cat.nameBn
-                      ? 'bg-emerald-800 text-white font-bold'
-                      : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-200'
-                  }`}
+                  type="button"
+                  onClick={() =>
+                    document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' })
+                  }
+                  className={`inline-flex items-center gap-0.5 px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer whitespace-nowrap ${storeTheme.config.accentBg}`}
                 >
-                  {cat.nameBn} {count > 0 ? `(${count})` : ''}
+                  <span>{t('সব দেখুন', 'Shop More')}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
                 </button>
-              );
-            })}
-          </div>
-        </section>
+              </div>
+              <div className="p-3 sm:p-3.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+                {discountedDeals.map((product) => (
+                  <ProductCard
+                    key={`deal-${product.id}`}
+                    product={product}
+                    onDirectOrder={(p) => handleDirectOrder(p, 1)}
+                    onShare={handleTriggerShare}
+                    onViewDetails={(p) => setSelectedProductForDetails(p)}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
 
-        {/* 5. Products Grid Section */}
-        <section id="products-section" className="px-3 sm:px-6 my-6">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <div className="min-w-0">
-              <h2 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight truncate">
-                {selectedCategory === 'all' ? 'মার্কেটপ্লেসের পণ্যসমূহ' : selectedCategory}
-              </h2>
-              <p className="text-xs text-gray-500">
-                {filteredProducts.length > 0
-                  ? `মোট ${filteredProducts.length} টি পণ্য পাওয়া গেছে`
-                  : 'পাইকগাছা এলাকায় তাজা ও খাঁটি পণ্য'}
-              </p>
+        {/* 5. Main Daraz-Style Products Section ("আপনার জন্য" / "Just For You") */}
+        <section id="products-section" className="px-3 sm:px-6 my-4">
+          <div className="bg-white rounded-xl border border-gray-200/80 shadow-xs px-3.5 sm:px-4 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className={`w-1.5 h-6 rounded-full shrink-0 ${storeTheme.config.accentBar}`} />
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-black text-gray-900 tracking-tight truncate">
+                  {selectedCategory === 'all'
+                    ? t('আপনার জন্য (Just For You)', 'Just For You')
+                    : selectedCategory}
+                </h2>
+                <p className="text-[11px] text-gray-500">
+                  {filteredProducts.length > 0
+                    ? t(
+                        `মোট ${filteredProducts.length} টি পণ্য পাওয়া গেছে`,
+                        `${filteredProducts.length} products available`
+                      )
+                    : t('পাইকগাছা এলাকায় তাজা ও খাঁটি পণ্য', 'Fresh & authentic products')}
+                </p>
+              </div>
             </div>
 
             {/* Quick Share and Owner Action */}
             <div className="flex items-center gap-2 shrink-0">
+              {selectedCategory !== 'all' && (
+                <button
+                  onClick={() => setSelectedCategory('all')}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-bold cursor-pointer whitespace-nowrap border ${storeTheme.config.softBg} ${storeTheme.config.accentText} ${storeTheme.config.border}`}
+                >
+                  {t('সব পণ্য দেখুন', 'Show All')}
+                </button>
+              )}
               {isAdmin && (
                 <button
                   onClick={() => setAdminOpen(true)}
-                  className="text-xs text-white bg-emerald-800 hover:bg-emerald-900 px-3.5 py-1.5 rounded-full font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className={`text-xs px-3 py-1.5 rounded-lg font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${storeTheme.config.accentBg}`}
                 >
                   <PlusCircle className="w-3.5 h-3.5 text-amber-300" />
-                  <span>+ নতুন পণ্য আপলোড</span>
+                  <span>{t('নতুন পণ্য', 'Add Product')}</span>
                 </button>
               )}
               <button
                 onClick={() => handleTriggerShare()}
-                className="text-xs text-emerald-900 bg-amber-400 hover:bg-amber-500 px-3.5 py-1.5 rounded-full font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="text-xs text-gray-950 bg-amber-400 hover:bg-amber-300 px-3 py-1.5 rounded-lg font-bold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <Share2 className="w-3.5 h-3.5 text-gray-950" />
-                <span>মার্কেটপ্লেস শেয়ার</span>
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{t('শেয়ার', 'Share')}</span>
               </button>
             </div>
           </div>
 
           {isLoading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5">
-              {[1, 2, 3, 4].map((i) => (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
+              {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div
                   key={i}
-                  className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3 animate-pulse"
+                  className="bg-white rounded-lg border border-gray-200 p-3 space-y-2.5 animate-pulse"
                 >
-                  <div className="aspect-4/3 bg-gray-200 rounded-xl"></div>
-                  <div className="h-4 bg-gray-200 rounded w-3/4"></div>
+                  <div className="aspect-square bg-gray-200 rounded-md"></div>
+                  <div className="h-3.5 bg-gray-200 rounded w-3/4"></div>
                   <div className="h-3 bg-gray-100 rounded w-1/2"></div>
-                  <div className="h-8 bg-gray-200 rounded-xl"></div>
+                  <div className="h-7 bg-gray-200 rounded-md"></div>
                 </div>
               ))}
             </div>
           ) : filteredProducts.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
               {filteredProducts.map((product, idx) => (
                 <ProductCard
                   key={product.id}
                   product={product}
-                  priority={idx < 4}
+                  priority={idx < 6}
                   onDirectOrder={(p) => handleDirectOrder(p, 1)}
                   onShare={handleTriggerShare}
                   onViewDetails={(p) => setSelectedProductForDetails(p)}
@@ -946,59 +1201,60 @@ function MarketplaceMain() {
         {/* 5.5 Dynamic Expandable Services Section (Hidden when empty or disabled) */}
         <ServicesSection />
 
+        {/* 5.8 Real Customer Reviews & Star Rating Showcase (Hidden when no approved reviews) */}
+        <ReviewsShowcaseSection />
+
         {/* 6. Facebook Official Page Showcase */}
         <FacebookPageCard />
 
         {/* 7. Why Choose SUNDARBAN BD Trust Badges */}
-        <section className="px-3 sm:px-6 my-6">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-gray-200/80 shadow-xs">
-            <div className="text-center max-w-md mx-auto mb-6 space-y-1">
-              <span className="text-xs font-bold text-emerald-700 tracking-wider uppercase">
-                বিশ্বস্ত সেবা
-              </span>
-              <h3 className="text-lg sm:text-xl font-black text-gray-900">
-                কেন SUNDARBAN BD বেছে নেবেন?
+        <section className="px-3 sm:px-6 my-5">
+          <div className="bg-white rounded-xl p-4 sm:p-6 border border-gray-200/80 shadow-xs">
+            <div className="flex items-center gap-2 mb-4 pb-2 border-b border-gray-100">
+              <span className={`w-1.5 h-5 rounded-full shrink-0 ${storeTheme.config.accentBar}`} />
+              <h3 className="text-sm sm:text-base font-black text-gray-900">
+                {t('কেন SUNDARBAN BD বেছে নেবেন?', 'Why Shop With SUNDARBAN BD?')}
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-              <div className="flex items-start gap-3.5 p-3 rounded-2xl bg-emerald-50/50">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
-                  <Truck className="w-5 h-5" />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+              <div className={`flex items-start gap-3 p-3 rounded-lg ${storeTheme.config.softBg}`}>
+                <div className={`w-9 h-9 rounded-lg bg-white/80 ${storeTheme.config.accentText} flex items-center justify-center shrink-0 shadow-2xs`}>
+                  <Truck className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5">
                   <h4 className="font-bold text-gray-900 text-xs sm:text-sm">
                     পাইকগাছায় দ্রুত ডেলিভারি
                   </h4>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-gray-600">
                     গদাইপুর ২০ টাকা এবং পৌরসভা ও কপিলমুনি ৫০ টাকায় হোম ডেলিভারি।
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 p-3 rounded-2xl bg-amber-50/50">
-                <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-                  <CreditCard className="w-5 h-5" />
+              <div className="flex items-start gap-3 p-3 rounded-lg bg-amber-50/70">
+                <div className="w-9 h-9 rounded-lg bg-white/80 text-amber-800 flex items-center justify-center shrink-0 shadow-2xs">
+                  <CreditCard className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5">
                   <h4 className="font-bold text-gray-900 text-xs sm:text-sm">
                     ক্যাশ অন ডেলিভারি (COD)
                   </h4>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-gray-600">
                     পণ্য হাতে পেয়ে দেখে শুনে মূল্য পরিশোধের সম্পূর্ণ নিশ্চিন্ত ব্যবস্থা।
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-start gap-3.5 p-3 rounded-2xl bg-blue-50/50">
-                <div className="w-10 h-10 rounded-2xl bg-blue-100 text-blue-800 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
+              <div className="flex items-start gap-3 p-3 rounded-lg bg-sky-50/70">
+                <div className="w-9 h-9 rounded-lg bg-white/80 text-sky-800 flex items-center justify-center shrink-0 shadow-2xs">
+                  <ShieldCheck className="w-4 h-4" />
                 </div>
                 <div className="space-y-0.5">
                   <h4 className="font-bold text-gray-900 text-xs sm:text-sm">
                     অ্যাডমিন যাচাইকৃত মান
                   </h4>
-                  <p className="text-[11px] text-gray-500">
+                  <p className="text-[11px] text-gray-600">
                     প্রতিটি অর্ডারের মান SUNDARBAN BD টিম সরাসরি যাচাই করে কনফার্ম করে।
                   </p>
                 </div>
@@ -1160,6 +1416,14 @@ function MarketplaceMain() {
           />
         )}
 
+        {myOrdersOpen && (
+          <CustomerOrdersModal
+            isOpen={myOrdersOpen}
+            onClose={() => setMyOrdersOpen(false)}
+            onTrackOrder={(id, phone) => handleTriggerTracking(id, phone)}
+          />
+        )}
+
         {Boolean(legalModalData) && (
           <LegalModal
             isOpen={Boolean(legalModalData)}
@@ -1179,8 +1443,10 @@ function MarketplaceMain() {
 
 export default function App() {
   return (
-    <StoreProvider>
-      <MarketplaceMain />
-    </StoreProvider>
+    <LanguageProvider>
+      <StoreProvider>
+        <MarketplaceMain />
+      </StoreProvider>
+    </LanguageProvider>
   );
 }

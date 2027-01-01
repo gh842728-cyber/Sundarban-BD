@@ -55,7 +55,14 @@ export const FestivalGreetingWidget: React.FC<FestivalGreetingWidgetProps> = ({
 
   useEffect(() => {
     setActiveHeroSticker(null);
+    setBarDismissed(false);
   }, [greetingId, cfg?.stickers]);
+
+  useEffect(() => {
+    if (!standaloneMode && !enabled && isOpen) {
+      setIsOpen(false);
+    }
+  }, [standaloneMode, enabled, isOpen]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -133,11 +140,15 @@ export const FestivalGreetingWidget: React.FC<FestivalGreetingWidgetProps> = ({
 
   return (
     <>
-      {/* Non-Blocking Compact Inline Greeting Bar (never overlaps content on mobile or desktop!) */}
+      {/* Non-Blocking Compact Festive Theme Ribbon (never overlaps content!) */}
       {!standaloneMode && !isOpen && !barDismissed && (
         <div className="px-3 sm:px-6 pt-2.5">
           <div
-            className={`w-full rounded-2xl bg-gradient-to-r ${theme.gradient} text-white px-3 py-2 shadow-sm border border-amber-300/60 flex items-center justify-between gap-2`}
+            style={{
+              backgroundImage: `radial-gradient(${theme.patternDot} 1.5px, transparent 1.5px)`,
+              backgroundSize: '18px 18px',
+            }}
+            className={`w-full rounded-xl bg-gradient-to-r ${theme.gradient} text-white px-3 sm:px-4 py-2 shadow-sm border border-white/20 flex items-center justify-between gap-2`}
           >
             <button
               type="button"
@@ -165,11 +176,20 @@ export const FestivalGreetingWidget: React.FC<FestivalGreetingWidgetProps> = ({
               </div>
             </button>
 
+            {/* Secondary Festival Stickers on larger screens */}
+            {stickers.length > 1 && (
+              <div className="hidden md:flex items-center gap-1 shrink-0">
+                {stickers.slice(1, 4).map((sk) => (
+                  <FestivalStickerArt key={sk} sticker={sk} size={26} />
+                ))}
+              </div>
+            )}
+
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setIsOpen(true)}
-                className={`px-2.5 sm:px-3 py-1 rounded-xl ${theme.badgeBg} font-black text-[11px] sm:text-xs cursor-pointer whitespace-nowrap shadow-xs`}
+                className={`px-2.5 sm:px-3 py-1 rounded-lg ${theme.badgeBg} font-black text-[11px] sm:text-xs cursor-pointer whitespace-nowrap shadow-xs`}
               >
                 {buttonLabel} →
               </button>

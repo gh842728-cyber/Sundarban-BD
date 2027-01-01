@@ -14,6 +14,7 @@ import {
   Package,
   AlertCircle,
   X,
+  Navigation,
 } from 'lucide-react';
 import { RiderOrder } from '../../types';
 import { BrandLogo } from '../common/BrandLogo';
@@ -278,6 +279,42 @@ export const RiderPortal: React.FC = () => {
   const visibleOrders =
     activeTab === 'pending' ? pendingOrders : activeTab === 'onway' ? onWayOrders : doneOrders;
 
+  const dailySummary = useMemo(() => {
+    const today = new Date();
+    const y = today.getFullYear();
+    const m = today.getMonth();
+    const d = today.getDate();
+    const isToday = (iso?: string) => {
+      if (!iso) return false;
+      const dt = new Date(iso);
+      return dt.getFullYear() === y && dt.getMonth() === m && dt.getDate() === d;
+    };
+
+    let todayDelivered = 0;
+    let todayCodCollected = 0;
+    let pendingCod = 0;
+
+    for (const o of orders) {
+      const isCod = o.paymentMethod === 'Cash on Delivery';
+      const total = Number(o.grandTotal) || 0;
+      if (o.status === 'Delivered' && isToday(o.updatedAt || o.createdAt)) {
+        todayDelivered += 1;
+        if (isCod && o.paymentStatus === 'Paid') {
+          todayCodCollected += total;
+        }
+      }
+      if (
+        (PENDING_STATUSES.has(o.status) || o.status === 'Out for Delivery') &&
+        isCod &&
+        o.paymentStatus !== 'Paid'
+      ) {
+        pendingCod += total;
+      }
+    }
+
+    return { todayDelivered, todayCodCollected, pendingCod };
+  }, [orders]);
+
   if (verifying) {
     return (
       <div className="min-h-screen bg-emerald-950 flex items-center justify-center text-white text-sm font-bold p-4">
@@ -409,6 +446,28 @@ export const RiderPortal: React.FC = () => {
 
       {/* Main Content */}
       <main className="max-w-2xl mx-auto px-3 pt-4 space-y-4">
+        {/* Daily COD Summary Strip */}
+        <section className="grid grid-cols-3 gap-2">
+          <div className="bg-white rounded-2xl border border-gray-200 p-3 text-center shadow-2xs">
+            <p className="text-[10px] sm:text-[11px] font-bold text-gray-500">আজকের ডেলিভারি</p>
+            <p className="text-lg sm:text-xl font-black text-emerald-800 tabular-nums mt-0.5">
+              {dailySummary.todayDelivered}
+            </p>
+          </div>
+          <div className="bg-emerald-50 rounded-2xl border border-emerald-200 p-3 text-center shadow-2xs">
+            <p className="text-[10px] sm:text-[11px] font-bold text-emerald-800">আজকের ক্যাশ সংগ্রহ</p>
+            <p className="text-lg sm:text-xl font-black text-emerald-950 tabular-nums mt-0.5">
+              ৳{dailySummary.todayCodCollected}
+            </p>
+          </div>
+          <div className="bg-amber-50 rounded-2xl border border-amber-200 p-3 text-center shadow-2xs">
+            <p className="text-[10px] sm:text-[11px] font-bold text-amber-900">বাকি ক্যাশ (COD)</p>
+            <p className="text-lg sm:text-xl font-black text-amber-950 tabular-nums mt-0.5">
+              ৳{dailySummary.pendingCod}
+            </p>
+          </div>
+        </section>
+
         {/* Segmented Tabs */}
         <div className="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-gray-200 shadow-2xs">
           <button
@@ -499,10 +558,24 @@ export const RiderPortal: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Address */}
-                  <div className="flex items-start gap-2 text-xs sm:text-sm text-gray-800">
-                    <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span className="leading-snug">{fullAddress || 'ঠিকানা উল্লেখ নেই'}</span>
+                  {/* Address + 1-tap Google Maps Shortcut */}
+                  <div className="flex items-start justify-between gap-2 text-xs sm:text-sm text-gray-800">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{fullAddress || 'ঠিকানা উল্লেখ নেই'}</span>
+                    </div>
+                    {fullAddress && (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fullAddress)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-[11px] font-bold shrink-0 whitespace-nowrap"
+                        title="Google Maps-এ ঠিকানা দেখুন"
+                      >
+                        <Navigation className="w-3 h-3" />
+                        <span>ম্যাপ</span>
+                      </a>
+                    )}
                   </div>
 
                   {/* Items summary */}

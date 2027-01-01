@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Flame, Clock, ArrowRight } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
+import { useActiveStoreTheme } from '../../utils/storeTheme';
 
 interface TimeLeft {
   days: number;
@@ -12,6 +13,7 @@ interface TimeLeft {
 
 export const FlashSaleBanner: React.FC<{ onExploreOffers?: () => void }> = ({ onExploreOffers }) => {
   const { settings } = useStore();
+  const storeTheme = useActiveStoreTheme();
   const flashSale = settings.flashSale;
 
   const [timeLeft, setTimeLeft] = useState<TimeLeft>(() => calculateTimeLeft(flashSale?.endTime));
@@ -60,7 +62,7 @@ export const FlashSaleBanner: React.FC<{ onExploreOffers?: () => void }> = ({ on
   };
 
   return (
-    <div className="bg-gradient-to-r from-rose-700 via-amber-600 to-emerald-800 text-white border-b border-amber-300/60 shadow-sm">
+    <div className={`bg-gradient-to-r ${storeTheme.config.flashGradient} text-white border-b border-white/15 shadow-sm`}>
       <div className="w-full mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <div className="p-1 rounded-lg bg-black/20 shrink-0">

@@ -281,7 +281,23 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
             <input
               type="checkbox"
               checked={sectionEnabled}
-              onChange={(e) => setSectionEnabled(e.target.checked)}
+              onChange={async (e) => {
+                const next = e.target.checked;
+                setSectionEnabled(next);
+                try {
+                  await updateSettings({
+                    servicesSection: {
+                      enabled: next,
+                      sectionTitle: sectionTitle.trim() || 'আমাদের বিশেষ সার্ভিসসমূহ',
+                      sectionSubtitle: sectionSubtitle.trim(),
+                    },
+                  });
+                  onNotify(next ? 'সার্ভিস সেকশন ওয়েবসাইটে চালু হয়েছে!' : 'সার্ভিস সেকশন বন্ধ করা হয়েছে!');
+                } catch (err: any) {
+                  setSectionEnabled(!next);
+                  onNotify(err?.message || 'আপডেট করা যায়নি', 'error');
+                }
+              }}
               className="w-4 h-4 accent-emerald-700"
             />
             <span>{sectionEnabled ? 'ওয়েবসাইটে চালু' : 'ওয়েবসাইটে বন্ধ'}</span>

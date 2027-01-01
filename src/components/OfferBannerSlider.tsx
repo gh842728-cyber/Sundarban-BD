@@ -1,13 +1,19 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
+import { useActiveStoreTheme } from '../utils/storeTheme';
 
 interface OfferBannerSliderProps {
   onOpenOfferPage: (linkedOfferId?: string | null) => void;
+  embedded?: boolean;
 }
 
-export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOfferPage }) => {
+export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
+  onOpenOfferPage,
+  embedded = false,
+}) => {
   const { offerBanners, offers, settings, setSelectedCategory } = useStore();
+  const storeTheme = useActiveStoreTheme();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
@@ -60,13 +66,23 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
 
   return (
     <section
-      className="px-3 sm:px-6 pt-3 sm:pt-4"
+      className={embedded ? 'w-full h-full flex flex-col' : 'px-3 sm:px-6 pt-3 sm:pt-4'}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      <div className="rounded-3xl overflow-hidden shadow-lg border border-emerald-200/80 bg-emerald-950 w-full group">
+      <div
+        className={`overflow-hidden border border-black/10 bg-gray-950 w-full group flex flex-col ${
+          embedded ? 'rounded-xl h-full shadow-sm' : 'rounded-2xl shadow-md'
+        }`}
+      >
         {/* Clean Unobstructed Banner Image Viewport */}
-        <div className="relative aspect-[16/9] sm:aspect-[21/7] max-h-[420px] w-full overflow-hidden bg-emerald-950">
+        <div
+          className={`relative w-full overflow-hidden bg-gray-950 ${
+            embedded
+              ? 'aspect-[16/8.5] sm:aspect-[21/7] max-h-[380px]'
+              : 'aspect-[16/9] sm:aspect-[21/7] max-h-[420px]'
+          }`}
+        >
           {activeBanners.map((banner, idx) => {
             const isCurrent = idx === activeIndex;
             return (
@@ -97,7 +113,7 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
                   e.stopPropagation();
                   setActiveIndex((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
                 }}
-                className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/55 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -109,7 +125,7 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
                   e.stopPropagation();
                   setActiveIndex((prev) => (prev + 1) % activeBanners.length);
                 }}
-                className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/55 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
+                className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/50 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -117,36 +133,36 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
           )}
         </div>
 
-        {/* Clean Non-Overlapping Info Bar Below Image */}
+        {/* Clean Non-Overlapping Info Bar Below Image (Festival-Themed!) */}
         {(() => {
           const current = activeBanners[activeIndex] || activeBanners[0];
           if (!current) return null;
           return (
             <div
               onClick={() => handleBannerClick(current)}
-              className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer border-t border-emerald-700/60"
+              className={`bg-gradient-to-r ${storeTheme.config.gradient} text-white px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer border-t border-white/15`}
             >
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black text-[10px] shrink-0">
-                    অফার চলছে
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded ${storeTheme.config.badgeBg} font-black text-[10px] shrink-0`}
+                  >
+                    {storeTheme.isFestivalActive ? storeTheme.festivalLabel : 'অফার চলছে'}
                   </span>
                   {current.title && (
-                    <h2 className="text-sm sm:text-base font-black text-white truncate">
+                    <h2 className="text-xs sm:text-sm font-black text-white truncate">
                       {current.title}
                     </h2>
                   )}
                 </div>
                 {current.subtitle && (
-                  <p className="text-[11px] sm:text-xs text-emerald-100/90 truncate">
-                    {current.subtitle}
-                  </p>
+                  <p className="text-[11px] text-white/85 truncate">{current.subtitle}</p>
                 )}
               </div>
 
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 {activeBanners.length > 1 && (
-                  <div className="hidden sm:flex items-center gap-1.5">
+                  <div className="hidden sm:flex items-center gap-1">
                     {activeBanners.map((b, idx) => (
                       <button
                         key={b.id}
@@ -156,16 +172,18 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
                           e.stopPropagation();
                           setActiveIndex(idx);
                         }}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          idx === activeIndex ? 'w-5 bg-amber-400' : 'w-2 bg-white/40 hover:bg-white'
+                        className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                          idx === activeIndex ? 'w-4 bg-amber-300' : 'w-1.5 bg-white/45 hover:bg-white'
                         }`}
                       />
                     ))}
                   </div>
                 )}
-                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs shadow-xs whitespace-nowrap">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${storeTheme.config.badgeBg} font-black text-[11px] shadow-xs whitespace-nowrap`}
+                >
                   <span>{current.ctaText || 'অফার দেখুন'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  <ArrowRight className="w-3 h-3" />
                 </span>
               </div>
             </div>

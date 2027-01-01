@@ -2556,24 +2556,79 @@ async function startServer() {
     }
   };
 
+  // Authenticated customer order history (strictly scoped to verified Firebase ID token)
+  app.get('/api/customer/orders', async (req: Request, res: Response) => {
+    const customerToken = String(req.headers['x-customer-token'] || '').trim();
+    const verified = await verifyCustomerFirebaseIdToken(customerToken);
+    if (!verified) {
+      return res.status(401).json({
+        error: 'অর্ডার তালিকা দেখতে অনুগ্রহ করে Google দিয়ে লগইন করুন।',
+        requiresLogin: true,
+      });
+    }
+    await ensureFreshFromFirestore();
+    const verifiedEmailLower = verified.email ? verified.email.toLowerCase() : '';
+    const mine = (db.orders || [])
+      .filter((o: any) => {
+        if (o.customerUid && o.customerUid === verified.uid) return true;
+        if (verifiedEmailLower && o.customerEmail && String(o.customerEmail).toLowerCase() === verifiedEmailLower) {
+          return true;
+        }
+        return false;
+      })
+      .sort(
+        (a: any, b: any) =>
+          new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      )
+      .map((o: any) => ({
+        id: o.id,
+        customerName: o.customerName,
+        mobileNumber: o.mobileNumber,
+        district: o.district,
+        upazila: o.upazila,
+        union: o.union,
+        village: o.village,
+        houseRoadAddress: o.houseRoadAddress,
+        items: o.items,
+        itemTotal: o.itemTotal,
+        deliveryCharge: o.deliveryCharge,
+        deliveryChargeType: o.deliveryChargeType,
+        discountAmount: o.discountAmount,
+        couponCode: o.couponCode,
+        grandTotal: o.grandTotal,
+        paymentMethod: o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        status: o.status,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+        statusHistory: o.statusHistory || [],
+      }));
+    res.json({ orders: mine });
+  });
+
   app.post('/api/orders', async (req: Request, res: Response) => {
-    const { luckyClaimToken: submittedLuckyToken, ...orderData } = req.body || {};
+    const {
+      luckyClaimToken: submittedLuckyToken,
+      customerUid: _ignoreClientUid,
+      customerEmail: _ignoreClientEmail,
+      ...orderData
+    } = req.body || {};
+
+    // Always verify customer token if provided so order history tracks the owner even if login gating is off
+    const customerTokenHeader = String(req.headers['x-customer-token'] || '').trim();
+    let verifiedCustomer: { uid: string; email?: string; name?: string } | null =
+      customerTokenHeader ? await verifyCustomerFirebaseIdToken(customerTokenHeader) : null;
 
     // Enforce customer login before ordering (browsing stays public!)
     const requireLogin = (db.settings as any)?.requireCustomerLogin !== false;
-    let verifiedCustomer: { uid: string; email?: string; name?: string } | null = null;
     if (requireLogin) {
       const adminBearer = req.headers.authorization?.replace('Bearer ', '').trim();
       const isAdminCaller = await verifyAdminSessionToken(adminBearer);
-      if (!isAdminCaller) {
-        const customerToken = String(req.headers['x-customer-token'] || '').trim();
-        verifiedCustomer = await verifyCustomerFirebaseIdToken(customerToken);
-        if (!verifiedCustomer) {
-          return res.status(401).json({
-            error: 'অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।',
-            requiresLogin: true,
-          });
-        }
+      if (!isAdminCaller && !verifiedCustomer) {
+        return res.status(401).json({
+          error: 'অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।',
+          requiresLogin: true,
+        });
       }
     }
 
@@ -2681,6 +2736,8 @@ async function startServer() {
       status: 'Pending',
       paymentStatus: 'Pending',
       viewedByAdmin: false,
+      ...(verifiedCustomer ? { customerUid: verifiedCustomer.uid } : {}),
+      ...(verifiedCustomer?.email ? { customerEmail: verifiedCustomer.email } : {}),
       ...(rawKey ? { idempotencyKey: rawKey } : {}),
       createdAt: timestamp,
       updatedAt: timestamp,
