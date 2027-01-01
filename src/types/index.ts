@@ -203,6 +203,33 @@ export interface WebsiteSettings {
   riderEnabled?: boolean;
   requireCustomerLogin?: boolean;
   festivalGreeting?: FestivalGreetingConfig;
+  homeLayout?: HomeLayoutConfig;
+}
+
+export type HomeSectionKey =
+  | 'festivalRibbon'
+  | 'mainBanner'
+  | 'quickServices'
+  | 'luckyCoupon'
+  | 'trendingSearch'
+  | 'flashDeals'
+  | 'categoryStrip'
+  | 'products'
+  | 'services'
+  | 'reviews'
+  | 'facebookCard'
+  | 'trustBadges';
+
+export interface HomeSectionConfigItem {
+  key: HomeSectionKey;
+  enabled: boolean;
+}
+
+export interface HomeLayoutConfig {
+  sections: HomeSectionConfigItem[];
+  flashDealsTitle?: string;
+  flashDealsSubtitle?: string;
+  productsTitle?: string;
 }
 
 export type FestivalOccasion =
@@ -298,12 +325,23 @@ export interface RiderOrder {
   }[];
 }
 
+export interface RiderAccountSummary {
+  id: string;
+  name: string;
+  phone?: string;
+  active: boolean;
+  createdAt: string;
+  passwordUpdatedAt?: string;
+  activeSessionsCount?: number;
+}
+
 export interface RiderSettingsSummary {
   enabled: boolean;
   hasCustomPassword: boolean;
   updatedAt?: string;
   riderUrl: string;
   activeSessionsCount: number;
+  riders?: RiderAccountSummary[];
 }
 
 export interface SeoSettings {

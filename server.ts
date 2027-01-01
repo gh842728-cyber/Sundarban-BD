@@ -171,6 +171,16 @@ const initialSettings = {
   riderEnabled: true,
   riderPassword: '',
   riderPasswordUpdatedAt: '',
+  riderAccounts: [] as Array<{
+    id: string;
+    name: string;
+    phone?: string;
+    passwordHash: string;
+    active: boolean;
+    createdAt: string;
+    passwordUpdatedAt?: string;
+    sessionsInvalidatedBefore?: number;
+  }>,
   requireCustomerLogin: true,
   festivalGreeting: {
     enabled: true,
@@ -219,7 +229,7 @@ interface DatabaseSchema {
   settings: typeof initialSettings;
   sellers: any[];
   adminSessions: Record<string, number>;
-  riderSessions: Record<string, { createdAt: number; name?: string }>;
+  riderSessions: Record<string, { createdAt: number; name?: string; riderId?: string }>;
   orderSequence: number;
   reviews: any[];
   loginHistory: any[];
@@ -1862,9 +1872,21 @@ async function startServer() {
     next();
   };
 
+  const normalizeRiderPhone = (raw?: string): string => {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (digits.startsWith('880') && digits.length === 13) return digits.slice(2);
+    return digits;
+  };
+
+  const getStoredRiderAccounts = () => {
+    const raw = (db.settings as any)?.riderAccounts;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((r: any) => r && typeof r.id === 'string' && typeof r.name === 'string' && typeof r.passwordHash === 'string');
+  };
+
   const verifyRiderSessionToken = async (
     token?: string | null
-  ): Promise<{ valid: boolean; riderName?: string; role?: 'rider' | 'super_admin' }> => {
+  ): Promise<{ valid: boolean; riderName?: string; riderId?: string; role?: 'rider' | 'super_admin' }> => {
     if (!token || typeof token !== 'string' || token.length < 16 || token.length > 160) {
       return { valid: false };
     }
@@ -1876,13 +1898,28 @@ async function startServer() {
     }
     db.riderSessions = db.riderSessions || {};
     const mem = db.riderSessions[token];
+    const globalMinTs = Number((db.settings as any)?.riderSessionsInvalidatedBefore || 0);
     if (mem) {
-      if (Date.now() - mem.createdAt <= RIDER_SESSION_TTL_MS) {
-        return { valid: true, riderName: mem.name || 'রাইডার', role: 'rider' };
+      if (Date.now() - mem.createdAt > RIDER_SESSION_TTL_MS) {
+        delete db.riderSessions[token];
+        saveDatabase(db);
+        return { valid: false };
       }
-      delete db.riderSessions[token];
-      saveDatabase(db);
-      return { valid: false };
+      if (mem.riderId) {
+        const rider = getStoredRiderAccounts().find((r: any) => r.id === mem.riderId);
+        if (!rider || rider.active === false || mem.createdAt < Number(rider.sessionsInvalidatedBefore || 0)) {
+          delete db.riderSessions[token];
+          saveDatabase(db);
+          return { valid: false };
+        }
+        return { valid: true, riderName: rider.name || mem.name || 'রাইডার', riderId: rider.id, role: 'rider' };
+      }
+      if (mem.createdAt < globalMinTs) {
+        delete db.riderSessions[token];
+        saveDatabase(db);
+        return { valid: false };
+      }
+      return { valid: true, riderName: mem.name || 'রাইডার', role: 'rider' };
     }
     if (firestoreDb) {
       try {
@@ -1890,12 +1927,26 @@ async function startServer() {
         if (snap.exists()) {
           const data = snap.data();
           if (data?.role === 'rider' && (!data?.expiresAt || data.expiresAt > Date.now())) {
-            const minValidTs = (db.settings as any)?.riderSessionsInvalidatedBefore || 0;
-            if ((data?.createdAt || 0) < minValidTs) {
+            const createdAt = Number(data?.createdAt || 0);
+            const riderId = typeof data?.riderId === 'string' ? data.riderId : '';
+            if (riderId) {
+              const rider = getStoredRiderAccounts().find((r: any) => r.id === riderId);
+              if (!rider || rider.active === false || createdAt < Number(rider.sessionsInvalidatedBefore || 0)) {
+                return { valid: false };
+              }
+              db.riderSessions[token] = {
+                createdAt: createdAt || Date.now(),
+                name: String(rider.name || data?.riderName || 'রাইডার').slice(0, 80),
+                riderId: rider.id,
+              };
+              saveDatabase(db);
+              return { valid: true, riderName: db.riderSessions[token].name, riderId: rider.id, role: 'rider' };
+            }
+            if (createdAt < globalMinTs) {
               return { valid: false };
             }
             db.riderSessions[token] = {
-              createdAt: data?.createdAt || Date.now(),
+              createdAt: createdAt || Date.now(),
               name: String(data?.riderName || 'রাইডার').slice(0, 80),
             };
             saveDatabase(db);
@@ -1914,6 +1965,7 @@ async function startServer() {
       return res.status(401).json({ error: 'অননুমোদিত প্রবেশ! অনুগ্রহ করে রাইডার প্যানেলে লগইন করুন।' });
     }
     (req as any).riderName = result.riderName || 'রাইডার';
+    (req as any).riderId = result.riderId || '';
     (req as any).riderRole = result.role || 'rider';
     next();
   };
@@ -1924,6 +1976,7 @@ async function startServer() {
       riderPassword: _hiddenRiderPw,
       riderPasswordUpdatedAt: _hiddenRiderPwAt,
       riderSessionsInvalidatedBefore: _hiddenInv,
+      riderAccounts: _hiddenRiderAccounts,
       ...publicSettings
     } = (raw || {}) as any;
     return publicSettings;
@@ -3128,6 +3181,7 @@ async function startServer() {
       riderPassword: _ignoredRiderPw,
       riderPasswordUpdatedAt: _ignoredRiderPwAt,
       riderSessionsInvalidatedBefore: _ignoredInv,
+      riderAccounts: _ignoredRiderAccounts,
       ...safeBody
     } = req.body || {};
 
@@ -3147,6 +3201,11 @@ async function startServer() {
       (db.settings as any)?.riderPasswordUpdatedAt || remoteExisting.riderPasswordUpdatedAt;
     const existingInv =
       (db.settings as any)?.riderSessionsInvalidatedBefore || remoteExisting.riderSessionsInvalidatedBefore;
+    const existingRiderAccounts = Array.isArray((db.settings as any)?.riderAccounts)
+      ? (db.settings as any).riderAccounts
+      : Array.isArray(remoteExisting.riderAccounts)
+      ? remoteExisting.riderAccounts
+      : [];
     db.settings = {
       ...remoteExisting,
       ...db.settings,
@@ -3156,6 +3215,7 @@ async function startServer() {
       ...(existingRiderPw ? { riderPassword: existingRiderPw } : {}),
       ...(existingRiderPwAt ? { riderPasswordUpdatedAt: existingRiderPwAt } : {}),
       ...(existingInv ? { riderSessionsInvalidatedBefore: existingInv } : {}),
+      riderAccounts: existingRiderAccounts,
     };
 
     if (firestoreDb) {
@@ -3930,6 +3990,55 @@ async function startServer() {
     return 'rider2026';
   };
 
+  const buildRiderSettingsSummary = (req: Request) => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const now = Date.now();
+    const sessions = Object.values(db.riderSessions || {}).filter(
+      (s) => s && typeof s.createdAt === 'number' && now - s.createdAt <= RIDER_SESSION_TTL_MS
+    );
+    const accounts = getStoredRiderAccounts().map((r: any) => ({
+      id: r.id,
+      name: r.name,
+      phone: r.phone || '',
+      active: r.active !== false,
+      createdAt: r.createdAt || '',
+      passwordUpdatedAt: r.passwordUpdatedAt || '',
+      activeSessionsCount: sessions.filter((s) => s.riderId === r.id).length,
+    }));
+    return {
+      enabled: (db.settings as any)?.riderEnabled !== false,
+      hasCustomPassword: Boolean((db.settings as any)?.riderPassword),
+      updatedAt: (db.settings as any)?.riderPasswordUpdatedAt || '',
+      riderUrl: `${baseUrl}/rider`,
+      activeSessionsCount: sessions.length,
+      riders: accounts,
+    };
+  };
+
+  const purgeRiderSessions = (riderId: string, exceptToken?: string) => {
+    if (!db.riderSessions) return;
+    for (const [tok, sess] of Object.entries(db.riderSessions)) {
+      if (sess?.riderId === riderId && tok !== exceptToken) {
+        delete db.riderSessions[tok];
+      }
+    }
+  };
+
+  const persistRiderAccounts = async (nextAccounts: any[]) => {
+    const nowIso = new Date().toISOString();
+    (db.settings as any).riderAccounts = nextAccounts;
+    (db.settings as any).updatedAt = nowIso;
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        sanitizeForFirestore({ riderAccounts: nextAccounts, updatedAt: nowIso }),
+        { merge: true }
+      );
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('rider_accounts_update');
+  };
+
   app.post('/api/rider/login', async (req: Request, res: Response) => {
     if ((db.settings as any)?.riderEnabled === false) {
       return res.status(403).json({
@@ -3937,9 +4046,9 @@ async function startServer() {
         error: 'রাইডার প্যানেল বর্তমানে অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
       });
     }
-    const { password, riderName } = req.body || {};
+    const { password, riderName, identifier } = req.body || {};
     const rawPassword = typeof password === 'string' ? password.trim() : '';
-    const cleanName = String(riderName || 'রাইডার').trim().slice(0, 60) || 'রাইডার';
+    const rawIdentifier = String(identifier || riderName || '').trim().slice(0, 80);
     const clientIp = getClientIp(req);
     const now = Date.now();
 
@@ -3954,16 +4063,80 @@ async function startServer() {
       });
     }
 
-    const storedRiderPw = getActiveRiderPassword();
-    const check = verifyAdminPassword(rawPassword, storedRiderPw);
-    if (check.ok && check.needsUpgrade && !(db.settings as any)?.riderPassword) {
-      const hashed = hashAdminPassword(rawPassword);
-      (db.settings as any).riderPassword = hashed;
+    const accounts = getStoredRiderAccounts();
+    const recordFailedAttempt = (msg?: string) => {
+      const newCount = (attempt?.count || 0) + 1;
+      const lockedUntil = newCount >= 5 ? now + 5 * 60 * 1000 : 0;
+      failedRiderLoginAttempts.set(clientIp, { count: newCount, lockedUntil });
+      return res.status(401).json({
+        success: false,
+        error:
+          newCount >= 5
+            ? 'পরপর ৫ বার ভুল পাসওয়ার্ড প্রবেশ করায় ৫ মিনিটের জন্য লগইন লক করা হয়েছে।'
+            : `${msg || 'ভুল নাম/নম্বর বা পাসওয়ার্ড!'} (বাকি সুযোগ: ${5 - newCount} বার)`,
+        remainingAttempts: Math.max(0, 5 - newCount),
+      });
+    };
+
+    if (accounts.length > 0) {
+      if (!rawIdentifier || !rawPassword) {
+        return res.status(400).json({
+          success: false,
+          error: 'আপনার রাইডার নাম বা মোবাইল নম্বর এবং পাসওয়ার্ড দিন।',
+        });
+      }
+      const normPhone = normalizeRiderPhone(rawIdentifier);
+      const normName = rawIdentifier.toLowerCase();
+      const matched = accounts.find((r: any) => {
+        const rPhone = normalizeRiderPhone(r.phone);
+        const rName = String(r.name || '').trim().toLowerCase();
+        if (normPhone.length >= 6 && rPhone && rPhone === normPhone) return true;
+        if (rName && rName === normName) return true;
+        return false;
+      });
+      if (!matched) {
+        return recordFailedAttempt('নাম/মোবাইল নম্বর অথবা পাসওয়ার্ড সঠিক নয়!');
+      }
+      const check = verifyAdminPassword(rawPassword, matched.passwordHash);
+      if (!check.ok) {
+        return recordFailedAttempt('নাম/মোবাইল নম্বর অথবা পাসওয়ার্ড সঠিক নয়!');
+      }
+      if (matched.active === false) {
+        return res.status(403).json({
+          success: false,
+          error: 'আপনার রাইডার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+        });
+      }
+
+      failedRiderLoginAttempts.delete(clientIp);
+      const token = `sundarban-rdr-${crypto.randomBytes(32).toString('hex')}`;
+      db.riderSessions = db.riderSessions || {};
+      db.riderSessions[token] = { createdAt: now, name: matched.name, riderId: matched.id };
       saveDatabase(db);
       if (firestoreDb) {
-        await setDoc(doc(firestoreDb, 'settings', 'general'), { riderPassword: hashed }, { merge: true }).catch(() => {});
+        await setDoc(doc(firestoreDb, 'admin_sessions', token), {
+          token,
+          role: 'rider',
+          riderId: matched.id,
+          riderName: matched.name,
+          createdAt: now,
+          expiresAt: now + RIDER_SESSION_TTL_MS,
+        }).catch(() => {});
       }
-    } else if (check.ok && check.needsUpgrade) {
+      return res.json({
+        success: true,
+        token,
+        riderId: matched.id,
+        riderName: matched.name,
+        brandName: (db.settings as any)?.brandName || 'SUNDARBAN BD',
+      });
+    }
+
+    // Legacy shared password fallback (used only when no individual rider accounts exist)
+    const cleanName = rawIdentifier || 'রাইডার';
+    const storedRiderPw = getActiveRiderPassword();
+    const check = verifyAdminPassword(rawPassword, storedRiderPw);
+    if (check.ok && check.needsUpgrade) {
       const hashed = hashAdminPassword(rawPassword);
       (db.settings as any).riderPassword = hashed;
       saveDatabase(db);
@@ -3973,17 +4146,7 @@ async function startServer() {
     }
 
     if (!check.ok) {
-      const newCount = (attempt?.count || 0) + 1;
-      const lockedUntil = newCount >= 5 ? now + 5 * 60 * 1000 : 0;
-      failedRiderLoginAttempts.set(clientIp, { count: newCount, lockedUntil });
-      return res.status(401).json({
-        success: false,
-        error:
-          newCount >= 5
-            ? 'পরপর ৫ বার ভুল পাসওয়ার্ড প্রবেশ করায় ৫ মিনিটের জন্য লগইন লক করা হয়েছে।'
-            : `ভুল রাইডার পাসওয়ার্ড! (বাকি সুযোগ: ${5 - newCount} বার)`,
-        remainingAttempts: Math.max(0, 5 - newCount),
-      });
+      return recordFailedAttempt('ভুল রাইডার পাসওয়ার্ড!');
     }
 
     failedRiderLoginAttempts.delete(clientIp);
@@ -4014,6 +4177,7 @@ async function startServer() {
     return res.json({
       valid: resCheck.valid,
       riderName: resCheck.riderName || '',
+      riderId: resCheck.riderId || '',
       role: resCheck.role || 'rider',
     });
   });
@@ -4037,11 +4201,52 @@ async function startServer() {
     if (nextPw.length < 4 || nextPw.length > 128) {
       return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
     }
+    const callerToken = req.headers.authorization?.replace('Bearer ', '').trim() || '';
+    const riderId = String((req as any).riderId || '');
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+
+    if (riderId) {
+      const accounts = getStoredRiderAccounts();
+      const idx = accounts.findIndex((r: any) => r.id === riderId);
+      if (idx === -1 || accounts[idx].active === false) {
+        return res.status(401).json({ error: 'রাইডার অ্যাকাউন্টটি পাওয়া যায়নি।' });
+      }
+      if (!verifyAdminPassword(cur, accounts[idx].passwordHash).ok) {
+        return res.status(401).json({ error: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়।' });
+      }
+      const nextAccounts = [...accounts];
+      nextAccounts[idx] = {
+        ...nextAccounts[idx],
+        passwordHash: hashAdminPassword(nextPw),
+        passwordUpdatedAt: nowIso,
+        sessionsInvalidatedBefore: nowMs,
+      };
+      // Keep the caller's active session valid while revoking all older sessions for this rider
+      purgeRiderSessions(riderId, callerToken);
+      if (callerToken && db.riderSessions?.[callerToken]) {
+        db.riderSessions[callerToken].createdAt = nowMs;
+      }
+      if (callerToken && callerToken.startsWith('sundarban-rdr-') && firestoreDb) {
+        await setDoc(
+          doc(firestoreDb, 'admin_sessions', callerToken),
+          { createdAt: nowMs },
+          { merge: true }
+        ).catch(() => {});
+      }
+      try {
+        await persistRiderAccounts(nextAccounts);
+      } catch (e) {
+        console.error('Firestore rider self pw update err:', e);
+        return res.status(500).json({ error: 'পাসওয়ার্ড সংরক্ষণ করা যায়নি।' });
+      }
+      return res.json({ success: true, message: 'আপনার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!' });
+    }
+
     const storedRiderPw = getActiveRiderPassword();
     if (!verifyAdminPassword(cur, storedRiderPw).ok) {
       return res.status(401).json({ error: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়।' });
     }
-    const nowIso = new Date().toISOString();
     const hashed = hashAdminPassword(nextPw);
     (db.settings as any).riderPassword = hashed;
     (db.settings as any).riderPasswordUpdatedAt = nowIso;
@@ -4141,18 +4346,7 @@ async function startServer() {
   });
 
   app.get('/api/admin/rider-settings', checkAdminToken, (req: Request, res: Response) => {
-    const baseUrl = getCanonicalSeoBaseUrl(req);
-    const now = Date.now();
-    const activeSessionsCount = Object.values(db.riderSessions || {}).filter(
-      (s) => s && typeof s.createdAt === 'number' && now - s.createdAt <= RIDER_SESSION_TTL_MS
-    ).length;
-    res.json({
-      enabled: (db.settings as any)?.riderEnabled !== false,
-      hasCustomPassword: Boolean((db.settings as any)?.riderPassword),
-      updatedAt: (db.settings as any)?.riderPasswordUpdatedAt || '',
-      riderUrl: `${baseUrl}/rider`,
-      activeSessionsCount,
-    });
+    res.json(buildRiderSettingsSummary(req));
   });
 
   app.put('/api/admin/rider-settings', checkAdminToken, async (req: Request, res: Response) => {
@@ -4179,8 +4373,12 @@ async function startServer() {
       updates.riderPassword = hashed;
       updates.riderPasswordUpdatedAt = nowIso;
       updates.riderSessionsInvalidatedBefore = nowMs;
-      // Clear active local rider sessions on password reset
-      db.riderSessions = {};
+      // Clear active legacy rider sessions on shared password reset
+      if (db.riderSessions) {
+        for (const [tok, sess] of Object.entries(db.riderSessions)) {
+          if (!sess?.riderId) delete db.riderSessions[tok];
+        }
+      }
     }
 
     (db.settings as any).updatedAt = nowIso;
@@ -4197,15 +4395,138 @@ async function startServer() {
 
     saveDatabase(db);
     await bumpSyncMeta('rider_settings_update');
-    const baseUrl = getCanonicalSeoBaseUrl(req);
-    res.json({
-      success: true,
-      enabled: (db.settings as any)?.riderEnabled !== false,
-      hasCustomPassword: Boolean((db.settings as any)?.riderPassword),
-      updatedAt: (db.settings as any)?.riderPasswordUpdatedAt || '',
-      riderUrl: `${baseUrl}/rider`,
-      activeSessionsCount: Object.keys(db.riderSessions || {}).length,
-    });
+    res.json({ success: true, ...buildRiderSettingsSummary(req) });
+  });
+
+  app.post('/api/admin/riders', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const name = String(req.body?.name || '').trim().slice(0, 60);
+    const phone = String(req.body?.phone || '').trim().slice(0, 30);
+    const password = String(req.body?.password || '').trim();
+    if (!name) {
+      return res.status(400).json({ error: 'রাইডারের নাম লিখুন।' });
+    }
+    if (password.length < 4 || password.length > 128) {
+      return res.status(400).json({ error: 'পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+    }
+    const accounts = getStoredRiderAccounts();
+    const normName = name.toLowerCase();
+    const normPhone = normalizeRiderPhone(phone);
+    if (accounts.some((r: any) => String(r.name || '').trim().toLowerCase() === normName)) {
+      return res.status(409).json({ error: 'এই নামে আগে থেকেই একজন রাইডার আছেন। আলাদা নাম দিন।' });
+    }
+    if (normPhone.length >= 6 && accounts.some((r: any) => normalizeRiderPhone(r.phone) === normPhone)) {
+      return res.status(409).json({ error: 'এই মোবাইল নম্বরে আগে থেকেই একজন রাইডার আছেন।' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const newRider = {
+      id: `rdr-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      name,
+      phone: phone || '',
+      passwordHash: hashAdminPassword(password),
+      active: true,
+      createdAt: nowIso,
+      passwordUpdatedAt: nowIso,
+      sessionsInvalidatedBefore: 0,
+    };
+    try {
+      await persistRiderAccounts([...accounts, newRider]);
+    } catch (e) {
+      console.error('Firestore add rider err:', e);
+      return res.status(500).json({ error: 'নতুন রাইডার সেভ করা যায়নি।' });
+    }
+    res.json({ success: true, ...buildRiderSettingsSummary(req) });
+  });
+
+  app.put('/api/admin/riders/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const riderId = String(req.params.id || '').trim();
+    const accounts = getStoredRiderAccounts();
+    const idx = accounts.findIndex((r: any) => r.id === riderId);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'রাইডারটি পাওয়া যায়নি।' });
+    }
+
+    const next = { ...accounts[idx] };
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    let shouldRevoke = false;
+
+    if (typeof req.body?.name === 'string') {
+      const cleanName = req.body.name.trim().slice(0, 60);
+      if (!cleanName) return res.status(400).json({ error: 'রাইডারের নাম খালি রাখা যাবে না।' });
+      if (
+        accounts.some(
+          (r: any) => r.id !== riderId && String(r.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+        )
+      ) {
+        return res.status(409).json({ error: 'এই নামে অন্য একজন রাইডার আছেন।' });
+      }
+      next.name = cleanName;
+    }
+
+    if (typeof req.body?.phone === 'string') {
+      const cleanPhone = req.body.phone.trim().slice(0, 30);
+      const normPhone = normalizeRiderPhone(cleanPhone);
+      if (
+        normPhone.length >= 6 &&
+        accounts.some((r: any) => r.id !== riderId && normalizeRiderPhone(r.phone) === normPhone)
+      ) {
+        return res.status(409).json({ error: 'এই মোবাইল নম্বরে অন্য একজন রাইডার আছেন।' });
+      }
+      next.phone = cleanPhone;
+    }
+
+    if (typeof req.body?.active === 'boolean') {
+      next.active = req.body.active;
+      if (req.body.active === false) {
+        shouldRevoke = true;
+      }
+    }
+
+    if (typeof req.body?.newPassword === 'string' && req.body.newPassword.trim().length > 0) {
+      const cleanPw = req.body.newPassword.trim();
+      if (cleanPw.length < 4 || cleanPw.length > 128) {
+        return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+      }
+      next.passwordHash = hashAdminPassword(cleanPw);
+      next.passwordUpdatedAt = nowIso;
+      shouldRevoke = true;
+    }
+
+    if (shouldRevoke) {
+      next.sessionsInvalidatedBefore = nowMs;
+      purgeRiderSessions(riderId);
+    }
+
+    const nextAccounts = [...accounts];
+    nextAccounts[idx] = next;
+    try {
+      await persistRiderAccounts(nextAccounts);
+    } catch (e) {
+      console.error('Firestore update rider err:', e);
+      return res.status(500).json({ error: 'রাইডার তথ্য আপডেট করা যায়নি।' });
+    }
+    res.json({ success: true, ...buildRiderSettingsSummary(req) });
+  });
+
+  app.delete('/api/admin/riders/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const riderId = String(req.params.id || '').trim();
+    const accounts = getStoredRiderAccounts();
+    if (!accounts.some((r: any) => r.id === riderId)) {
+      return res.status(404).json({ error: 'রাইডারটি পাওয়া যায়নি।' });
+    }
+    purgeRiderSessions(riderId);
+    const nextAccounts = accounts.filter((r: any) => r.id !== riderId);
+    try {
+      await persistRiderAccounts(nextAccounts);
+    } catch (e) {
+      console.error('Firestore delete rider err:', e);
+      return res.status(500).json({ error: 'রাইডার মুছে ফেলা যায়নি।' });
+    }
+    res.json({ success: true, ...buildRiderSettingsSummary(req) });
   });
 
   // Backup & Restore (Admin-Only Protected)

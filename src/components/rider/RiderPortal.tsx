@@ -153,6 +153,7 @@ export const RiderPortal: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           password: loginPassword.trim(),
+          identifier: loginName.trim(),
           riderName: loginName.trim() || 'রাইডার',
         }),
       });
@@ -336,18 +337,19 @@ export const RiderPortal: React.FC = () => {
             </div>
             <h1 className="text-xl font-black text-gray-900">রাইডার প্যানেল লগইন</h1>
             <p className="text-xs text-gray-500">
-              ডেলিভারি অর্ডার দেখতে ও আপডেট করতে রাইডার পাসওয়ার্ড দিন
+              অ্যাডমিনের দেওয়া আপনার নাম বা মোবাইল নম্বর এবং আলাদা পাসওয়ার্ড দিন
             </p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-gray-700">আপনার নাম (ঐচ্ছিক)</label>
+              <label className="block text-xs font-bold text-gray-700">রাইডারের নাম বা মোবাইল নম্বর</label>
               <input
                 type="text"
                 value={loginName}
                 onChange={(e) => setLoginName(e.target.value)}
-                placeholder="যেমন: করিম / রহিম"
+                placeholder="যেমন: করিম অথবা 017..."
+                autoComplete="username"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
               />
             </div>
@@ -391,7 +393,7 @@ export const RiderPortal: React.FC = () => {
           </form>
 
           <p className="text-[11px] text-center text-gray-500">
-            পাসওয়ার্ড ভুলে গেলে অ্যাডমিন প্যানেল থেকে নতুন পাসওয়ার্ড সেট করে নিন।
+            পাসওয়ার্ড ভুলে গেলে অ্যাডমিন প্যানেল (রাইডার সেকশন) থেকে আপনার পাসওয়ার্ড নতুন করে সেট করে নিন।
           </p>
         </div>
       </div>

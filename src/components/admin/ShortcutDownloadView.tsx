@@ -229,19 +229,29 @@ export const ShortcutDownloadView: React.FC<ShortcutDownloadViewProps> = ({ onNo
         </div>
 
         {/* Live ON/OFF Switch */}
-        <label className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-gray-50 border border-gray-200 cursor-pointer">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={enabled}
+          disabled={isSavingMeta}
+          onClick={() => handleToggleEnabled(!enabled)}
+          className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-gray-50 border border-gray-200 cursor-pointer disabled:opacity-50"
+        >
           <span className="text-xs font-black text-gray-800">
             {enabled ? 'বাটন চালু (ON)' : 'বাটন বন্ধ (OFF)'}
           </span>
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={isSavingMeta}
-            onChange={(e) => handleToggleEnabled(e.target.checked)}
-            className="sr-only peer"
-          />
-          <div className="relative w-11 h-6 bg-gray-300 rounded-full peer peer-checked:bg-sky-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-full"></div>
-        </label>
+          <span
+            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+              enabled ? 'bg-sky-600' : 'bg-gray-300'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                enabled ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </span>
+        </button>
       </div>
 
       {/* Upload File Card */}

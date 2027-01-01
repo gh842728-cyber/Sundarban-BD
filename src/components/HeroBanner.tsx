@@ -15,7 +15,6 @@ import { useLanguage } from '../context/LanguageContext';
 import { useActiveStoreTheme } from '../utils/storeTheme';
 import { BrandLogo } from './common/BrandLogo';
 import { PWAInstallButton } from './common/PWAInstallButton';
-import { ShortcutDownloadButton } from './common/ShortcutDownloadButton';
 import { buildWhatsAppChatUrl } from '../utils/phoneUtils';
 
 interface HeroBannerProps {
@@ -151,8 +150,6 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 <span>{t(`বিশেষ অফার (${activeOffersCount})`, `Offers (${activeOffersCount})`)}</span>
               </button>
             )}
-
-            <ShortcutDownloadButton variant="hero" />
 
             <PWAInstallButton variant="hero" />
 

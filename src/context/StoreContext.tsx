@@ -2503,17 +2503,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       throw new Error('সেটিংস পরিবর্তন করতে অ্যাডমিন লগইন প্রয়োজন।');
     }
     const currentSettings = settingsRef.current;
-    const cleanedWhatsapp = newSettings.whatsappNumber
-      ? cleanBdPhoneNumber(newSettings.whatsappNumber)
-      : newSettings.officialPhone
-      ? cleanBdPhoneNumber(newSettings.officialPhone)
-      : currentSettings.whatsappNumber;
+    const cleanedWhatsapp =
+      newSettings.whatsappNumber !== undefined
+        ? cleanBdPhoneNumber(newSettings.whatsappNumber)
+        : currentSettings.whatsappNumber;
+    const cleanedOfficialPhone =
+      newSettings.officialPhone !== undefined
+        ? cleanBdPhoneNumber(newSettings.officialPhone)
+        : currentSettings.officialPhone || cleanedWhatsapp;
 
     const updated: WebsiteSettings & { updatedAt?: string } = {
       ...currentSettings,
       ...newSettings,
       whatsappNumber: cleanedWhatsapp,
-      officialPhone: newSettings.officialPhone ? cleanBdPhoneNumber(newSettings.officialPhone) : cleanedWhatsapp,
+      officialPhone: cleanedOfficialPhone,
       updatedAt: new Date().toISOString(),
     };
 

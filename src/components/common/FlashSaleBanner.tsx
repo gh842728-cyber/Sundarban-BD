@@ -36,7 +36,9 @@ export const FlashSaleBanner: React.FC<{ onExploreOffers?: () => void }> = ({ on
   }
 
   useEffect(() => {
-    if (!flashSale?.enabled || !flashSale?.endTime) return;
+    const initialRemaining = calculateTimeLeft(flashSale?.endTime);
+    setTimeLeft(initialRemaining);
+    if (!flashSale?.enabled || !flashSale?.endTime || initialRemaining.expired) return;
 
     const timer = setInterval(() => {
       const remaining = calculateTimeLeft(flashSale.endTime);

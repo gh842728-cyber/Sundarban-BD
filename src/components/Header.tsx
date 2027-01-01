@@ -233,6 +233,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{hotlineSecondary}</span>
             </a>
             <span className="text-white/30">/</span>
+            <ShortcutDownloadButton variant="topbar" className="md:hidden" />
             <button
               type="button"
               onClick={toggleLang}
@@ -316,9 +317,11 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right High-Contrast Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden xl:inline-flex items-center gap-1.5">
+            <div className="hidden md:inline-flex items-center gap-1.5">
               <ShortcutDownloadButton variant="nav" />
-              <PWAInstallButton variant="nav" />
+              <div className="hidden xl:inline-flex">
+                <PWAInstallButton variant="nav" />
+              </div>
             </div>
 
             <button

@@ -71,6 +71,8 @@ import { ShortcutDownloadView } from './ShortcutDownloadView';
 import { ServicesManagementView } from './ServicesManagementView';
 import { RiderSettingsView } from './RiderSettingsView';
 import { FestivalGreetingView } from './FestivalGreetingView';
+import { HomeLayoutView } from './HomeLayoutView';
+import { LayoutTemplate } from 'lucide-react';
 
 interface SuperAdminDashboardProps {
   isOpen: boolean;
@@ -109,6 +111,7 @@ type AdminView =
   | 'services'
   | 'rider'
   | 'greetings'
+  | 'homeLayout'
   | 'shortcutDownload'
   | 'auditLog';
 
@@ -945,6 +948,17 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         </button>
 
         <button
+          onClick={() => setCurrentView('homeLayout')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+            currentView === 'homeLayout'
+              ? 'bg-emerald-800 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          🧩 হোমপেজ সাজান
+        </button>
+
+        <button
           onClick={() => setCurrentView('shortcutDownload')}
           className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
             currentView === 'shortcutDownload'
@@ -1609,6 +1623,20 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <span className="text-xs text-emerald-700 font-bold">
                   {settings.festivalGreeting?.enabled !== false ? 'চালু' : 'বন্ধ'}
                 </span>
+              </button>
+
+              {/* 15C-2. Home Layout & Section Visibility Manager */}
+              <button
+                onClick={() => setCurrentView('homeLayout')}
+                className="w-full py-3 px-2 flex items-center justify-between hover:bg-emerald-50/70 rounded-xl text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <LayoutTemplate className="w-5 h-5 text-emerald-700" />
+                  <span className="font-semibold text-gray-800">
+                    হোমপেজ সাজান ও আজকের ছাড় বন্ধ/চালু
+                  </span>
+                </div>
+                <span className="text-xs text-emerald-700 font-bold">সাজান</span>
               </button>
 
               {/* 15D. Shortcut Download Manager */}
@@ -2981,6 +3009,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               <FestivalGreetingView onNotify={triggerSaveToast} />
             )}
 
+            {/* 0I. HOME LAYOUT & SECTION VISIBILITY MANAGER */}
+            {currentView === 'homeLayout' && (
+              <HomeLayoutView onNotify={triggerSaveToast} />
+            )}
+
             {/* 1. CATEGORIES MANAGEMENT */}
             {currentView === 'categories' && (
               <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-xs space-y-4 text-xs sm:text-sm">
@@ -4066,12 +4099,17 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                         type="checkbox"
                         checked={settingsDraft.flashSale?.enabled ?? true}
                         onChange={(e) => {
+                          const existingEnd = settingsDraft.flashSale?.endTime;
+                          const validEnd =
+                            existingEnd && new Date(existingEnd).getTime() > Date.now()
+                              ? existingEnd
+                              : new Date(Date.now() + 48 * 3600 * 1000).toISOString();
                           const nextFlash = {
                             enabled: e.target.checked,
-                            title: settingsDraft.flashSale?.title || 'পাইকগাছা বিশেষ ধামাকা ফ্ল্যাশ সেল!',
+                            title: settingsDraft.flashSale?.title || '🔥 ধামাকা ফ্ল্যাশ সেল!',
                             subtitle: settingsDraft.flashSale?.subtitle || 'তাজা মুরগি, খাঁটি মধু ও পণ্যে আকর্ষণীয় ছাড়',
                             discountText: settingsDraft.flashSale?.discountText || 'সর্বোচ্চ ২০% পর্যন্ত ছাড়!',
-                            endTime: settingsDraft.flashSale?.endTime || '2026-12-31T23:59:59.000Z',
+                            endTime: e.target.checked ? validEnd : existingEnd || validEnd,
                           };
                           setSettingsDraft((prev) => ({ ...prev, flashSale: nextFlash }));
                           saveSettingsPatch({ flashSale: nextFlash }, '✓ ফ্ল্যাশ সেল স্ট্যাটাস লাইভে আপডেট হয়েছে!');
@@ -4096,7 +4134,10 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                               title: e.target.value,
                               subtitle: prev.flashSale?.subtitle || 'তাজা মুরগি, খাঁটি মধু ও পণ্যে আকর্ষণীয় ছাড়',
                               discountText: prev.flashSale?.discountText || 'সর্বোচ্চ ২০% পর্যন্ত ছাড়!',
-                              endTime: prev.flashSale?.endTime || '2026-12-31T23:59:59.000Z',
+                              endTime:
+                                prev.flashSale?.endTime && new Date(prev.flashSale.endTime).getTime() > Date.now()
+                                  ? prev.flashSale.endTime
+                                  : new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
                             },
                           }))
                         }
@@ -4113,10 +4154,13 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                             ...prev,
                             flashSale: {
                               enabled: prev.flashSale?.enabled ?? true,
-                              title: prev.flashSale?.title || 'পাইকগাছা বিশেষ ধামাকা ফ্ল্যাশ সেল!',
+                              title: prev.flashSale?.title || '🔥 ধামাকা ফ্ল্যাশ সেল!',
                               subtitle: prev.flashSale?.subtitle || 'তাজা মুরগি, খাঁটি মধু ও পণ্যে আকর্ষণীয় ছাড়',
                               discountText: e.target.value,
-                              endTime: prev.flashSale?.endTime || '2026-12-31T23:59:59.000Z',
+                              endTime:
+                                prev.flashSale?.endTime && new Date(prev.flashSale.endTime).getTime() > Date.now()
+                                  ? prev.flashSale.endTime
+                                  : new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
                             },
                           }))
                         }
