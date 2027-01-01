@@ -64,95 +64,113 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({ onOpenOffe
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
-      <div className="relative rounded-3xl overflow-hidden shadow-lg border border-emerald-200/80 bg-emerald-950 aspect-[16/9] sm:aspect-[21/8] max-h-[360px] w-full group">
-        {activeBanners.map((banner, idx) => {
-          const isCurrent = idx === activeIndex;
+      <div className="rounded-3xl overflow-hidden shadow-lg border border-emerald-200/80 bg-emerald-950 w-full group">
+        {/* Clean Unobstructed Banner Image Viewport */}
+        <div className="relative aspect-[16/9] sm:aspect-[21/7] max-h-[420px] w-full overflow-hidden bg-emerald-950">
+          {activeBanners.map((banner, idx) => {
+            const isCurrent = idx === activeIndex;
+            return (
+              <div
+                key={banner.id}
+                onClick={() => handleBannerClick(banner)}
+                className={`absolute inset-0 transition-opacity duration-500 cursor-pointer ${
+                  isCurrent ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
+                }`}
+              >
+                <img
+                  src={banner.imageUrl}
+                  alt={banner.title || 'SUNDARBAN BD Special Offer'}
+                  className="w-full h-full object-cover"
+                  loading={idx === 0 ? 'eager' : 'lazy'}
+                  decoding="async"
+                />
+              </div>
+            );
+          })}
+
+          {activeBanners.length > 1 && (
+            <>
+              <button
+                type="button"
+                aria-label="Previous banner"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveIndex((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
+                }}
+                className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/55 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              <button
+                type="button"
+                aria-label="Next banner"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveIndex((prev) => (prev + 1) % activeBanners.length);
+                }}
+                className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 z-20 p-1.5 sm:p-2 rounded-full bg-black/55 hover:bg-black/75 text-white backdrop-blur-xs transition-colors cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Clean Non-Overlapping Info Bar Below Image */}
+        {(() => {
+          const current = activeBanners[activeIndex] || activeBanners[0];
+          if (!current) return null;
           return (
             <div
-              key={banner.id}
-              onClick={() => handleBannerClick(banner)}
-              className={`absolute inset-0 transition-opacity duration-500 cursor-pointer ${
-                isCurrent ? 'opacity-100 z-10' : 'opacity-0 pointer-events-none z-0'
-              }`}
+              onClick={() => handleBannerClick(current)}
+              className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer border-t border-emerald-700/60"
             >
-              <img
-                src={banner.imageUrl}
-                alt={banner.title || 'SUNDARBAN BD Special Offer'}
-                className="w-full h-full object-cover"
-                loading={idx === 0 ? 'eager' : 'lazy'}
-                decoding="async"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent flex flex-col justify-end p-4 sm:p-7">
-                <div className="max-w-xl space-y-1.5">
-                  <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/95 text-emerald-950 font-black text-[10px] sm:text-xs shadow-xs">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400 text-emerald-950 font-black text-[10px] shrink-0">
                     অফার চলছে
                   </span>
-                  {banner.title && (
-                    <h2 className="text-lg sm:text-2xl md:text-3xl font-black text-white drop-shadow-sm line-clamp-1">
-                      {banner.title}
+                  {current.title && (
+                    <h2 className="text-sm sm:text-base font-black text-white truncate">
+                      {current.title}
                     </h2>
                   )}
-                  {banner.subtitle && (
-                    <p className="text-xs sm:text-sm text-emerald-100 font-medium line-clamp-1">
-                      {banner.subtitle}
-                    </p>
-                  )}
-                  <div className="pt-1">
-                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-bold text-xs shadow-sm transition-transform group-hover:translate-x-0.5">
-                      <span>{banner.ctaText || 'অফার দেখুন'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
                 </div>
+                {current.subtitle && (
+                  <p className="text-[11px] sm:text-xs text-emerald-100/90 truncate">
+                    {current.subtitle}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0">
+                {activeBanners.length > 1 && (
+                  <div className="hidden sm:flex items-center gap-1.5">
+                    {activeBanners.map((b, idx) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        aria-label={`Slide ${idx + 1}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveIndex(idx);
+                        }}
+                        className={`h-2 rounded-full transition-all cursor-pointer ${
+                          idx === activeIndex ? 'w-5 bg-amber-400' : 'w-2 bg-white/40 hover:bg-white'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                )}
+                <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-emerald-950 font-black text-xs shadow-xs whitespace-nowrap">
+                  <span>{current.ctaText || 'অফার দেখুন'}</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </span>
               </div>
             </div>
           );
-        })}
-
-        {activeBanners.length > 1 && (
-          <>
-            <button
-              type="button"
-              aria-label="Previous banner"
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveIndex((prev) => (prev - 1 + activeBanners.length) % activeBanners.length);
-              }}
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-xs transition-colors cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-
-            <button
-              type="button"
-              aria-label="Next banner"
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveIndex((prev) => (prev + 1) % activeBanners.length);
-              }}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 p-2 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-xs transition-colors cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
-
-            <div className="absolute bottom-2.5 right-4 z-20 flex items-center gap-1.5">
-              {activeBanners.map((b, idx) => (
-                <button
-                  key={b.id}
-                  type="button"
-                  aria-label={`Slide ${idx + 1}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setActiveIndex(idx);
-                  }}
-                  className={`h-2 rounded-full transition-all cursor-pointer ${
-                    idx === activeIndex ? 'w-6 bg-amber-400' : 'w-2 bg-white/60 hover:bg-white'
-                  }`}
-                />
-              ))}
-            </div>
-          </>
-        )}
+        })()}
       </div>
     </section>
   );

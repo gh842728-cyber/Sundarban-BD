@@ -24,6 +24,11 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenLegal,
 }) => {
   const { settings } = useStore();
+  const hotlinePrimary = cleanBdPhoneNumber(settings.officialPhone || '01932-813616');
+  const hotlineSecondary = cleanBdPhoneNumber(settings.secondaryPhone || '01913178633');
+  const hotlinePrimaryHref = `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`;
+  const hotlineSecondaryHref = `tel:${hotlineSecondary.replace(/[^0-9+]/g, '')}`;
+  const brandLabel = settings.brandName || 'SUNDARBAN BD';
 
   const handleOpenAbout = () => {
     onOpenLegal(
@@ -55,7 +60,7 @@ export const Footer: React.FC<FooterProps> = ({
 
   return (
     <footer className="bg-gradient-to-b from-gray-950 via-slate-950 to-black text-gray-400 text-xs border-t border-gray-800 mt-12">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-8">
+      <div className="w-full mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14 space-y-8">
         {/* Prominent App Download Card in Footer */}
         <PWAInstallButton variant="card" />
 
@@ -64,8 +69,8 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="space-y-3.5 md:col-span-1">
             <BrandLogo size="md" showText={true} textColor="text-white" customLogoUrl={settings.logoUrl} />
             <p className="text-gray-400 text-xs leading-relaxed">
-              পাইকগাছা ও বাংলাদেশের বিশ্বস্ত অনলাইন মার্কেটপ্লেস। দেশি মুরগি, তাজা মাছ ও নিত্যবাজার
-              সরাসরি আপনার দোরগোড়ায়।
+              {settings.tagline ||
+                'পাইকগাছা ও বাংলাদেশের বিশ্বস্ত অনলাইন মার্কেটপ্লেস। দেশি মুরগি, তাজা মাছ ও নিত্যবাজার সরাসরি আপনার দোরগোড়ায়।'}
             </p>
             <div className="flex items-center gap-2 pt-1 text-[11px] text-emerald-400 font-semibold">
               <ShieldCheck className="w-4 h-4 text-emerald-500" />
@@ -144,26 +149,42 @@ export const Footer: React.FC<FooterProps> = ({
             <div className="space-y-2 text-xs">
               <div className="flex items-start gap-2 text-gray-300">
                 <MapPin className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                <span>ডেলিভারি এলাকা: পাইকগাছা উপজেলা, খুলনা (গদাইপুর ৳২০ • পৌরসভা/কপিলমুনি ৳৫০ • অন্যান্য ইউনিয়ন আলোচনা সাপেক্ষে)</span>
+                <span>
+                  {settings.shopDetails?.address ||
+                    'ডেলিভারি এলাকা: পাইকগাছা উপজেলা, খুলনা (গদাইপুর ৳২০ • পৌরসভা/কপিলমুনি ৳৫০ • অন্যান্য ইউনিয়ন আলোচনা সাপেক্ষে)'}
+                </span>
               </div>
               <div className="flex items-center gap-2 text-gray-300">
                 <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
                 <a
-                  href="tel:01932813616"
-                  className="hover:text-emerald-400 hover:underline transition-colors"
+                  href={hotlinePrimaryHref}
+                  className="hover:text-emerald-400 hover:underline transition-colors tabular-nums"
                 >
-                  হটলাইন ১: 01932-813616
+                  হটলাইন ১: {hotlinePrimary}
                 </a>
               </div>
-              <div className="flex items-center gap-2 text-gray-300">
-                <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
-                <a
-                  href="tel:01913178633"
-                  className="hover:text-emerald-400 hover:underline transition-colors"
-                >
-                  হটলাইন ২: 01913178633
-                </a>
-              </div>
+              {hotlineSecondary && hotlineSecondary !== hotlinePrimary && (
+                <div className="flex items-center gap-2 text-gray-300">
+                  <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <a
+                    href={hotlineSecondaryHref}
+                    className="hover:text-emerald-400 hover:underline transition-colors tabular-nums"
+                  >
+                    হটলাইন ২: {hotlineSecondary}
+                  </a>
+                </div>
+              )}
+              {settings.shopDetails?.email && (
+                <div className="flex items-center gap-2 text-gray-300">
+                  <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <a
+                    href={`mailto:${settings.shopDetails.email}`}
+                    className="hover:text-emerald-400 hover:underline transition-colors truncate"
+                  >
+                    {settings.shopDetails.email}
+                  </a>
+                </div>
+              )}
               {settings.whatsappNumber && (
                 <div className="flex items-center gap-2 text-gray-300">
                   <Phone className="w-4 h-4 text-emerald-500 shrink-0" />
@@ -171,7 +192,7 @@ export const Footer: React.FC<FooterProps> = ({
                     href={buildWhatsAppChatUrl(settings.whatsappNumber)}
                     target="_blank"
                     rel="noreferrer"
-                    className="hover:text-emerald-400 hover:underline transition-colors"
+                    className="hover:text-emerald-400 hover:underline transition-colors tabular-nums"
                   >
                     WhatsApp: {cleanBdPhoneNumber(settings.whatsappNumber)}
                   </a>
@@ -197,8 +218,8 @@ export const Footer: React.FC<FooterProps> = ({
         {/* Bottom microbar */}
         <div className="pt-8 border-t border-gray-900 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-gray-500">
           <p>
-            © {new Date().getFullYear()} SUNDARBAN BD. সর্বস্বত্ব সংরক্ষিত। পরিচালিত:{' '}
-            <span className="text-gray-400">SUNDARBAN BD টিম</span>
+            © {new Date().getFullYear()} {brandLabel}. সর্বস্বত্ব সংরক্ষিত। পরিচালিত:{' '}
+            <span className="text-gray-400">{brandLabel} টিম</span>
           </p>
           <div className="flex items-center gap-3">
             <span className="text-emerald-500 font-semibold">পাইকগাছা উপজেলা শাখা</span>

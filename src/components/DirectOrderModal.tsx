@@ -42,7 +42,7 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
   initialColor,
   onSuccess,
 }) => {
-  const { cart, submitOrder, settings, luckyCoupon, myLuckyClaim } = useStore();
+  const { cart, submitOrder, settings, luckyCoupon, myLuckyClaim, customerUser, openLoginModal } = useStore();
 
   const [customerName, setCustomerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -94,11 +94,14 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
     if (isOpen) {
       idempotencyKeyRef.current = `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       submitLockRef.current = false;
+      if (!customerName.trim() && customerUser?.displayName) {
+        setCustomerName(customerUser.displayName);
+      }
     } else {
       setErrorMessage('');
       setCouponMsg(null);
     }
-  }, [isOpen]);
+  }, [isOpen, customerUser]);
 
   if (!isOpen) return null;
 
@@ -977,9 +980,20 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
 
           {/* Inline Error Alert directly above Submit Button so mobile buyers always see it */}
           {errorMessage && (
-            <div className="p-3 bg-rose-50 border-l-4 border-rose-500 rounded-r-xl flex items-center gap-2 text-rose-800 text-xs sm:text-sm font-semibold">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-              <span>{errorMessage}</span>
+            <div className="p-3 bg-rose-50 border-l-4 border-rose-500 rounded-r-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-rose-800 text-xs sm:text-sm font-semibold">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{errorMessage}</span>
+              </div>
+              {/লগইন|Google/i.test(errorMessage) && !customerUser && (
+                <button
+                  type="button"
+                  onClick={() => openLoginModal(() => setErrorMessage(''))}
+                  className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-black shrink-0 cursor-pointer"
+                >
+                  Google দিয়ে লগইন করুন
+                </button>
+              )}
             </div>
           )}
 

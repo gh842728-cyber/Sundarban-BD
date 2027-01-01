@@ -14,6 +14,7 @@ import {
   LuckyCoupon,
   OfferBanner,
   Offer,
+  ServiceItem,
   AdminNotification,
 } from '../types';
 
@@ -36,7 +37,8 @@ import {
   getDocFromServer,
   getDocsFromServer,
 } from 'firebase/firestore';
-import { db as firestoreDb } from '../lib/firebase';
+import { db as firestoreDb, auth as firebaseAuth, googleProvider } from '../lib/firebase';
+import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
 import { compressImage } from '../utils/imageCompressor';
 import { createSmallOrderThumb } from '../utils/mediaStorage';
 import {
@@ -57,7 +59,15 @@ interface StoreContextType {
   sellers: Seller[];
   offerBanners: OfferBanner[];
   offers: Offer[];
+  services: ServiceItem[];
   notifications: AdminNotification[];
+  customerUser: FirebaseUser | null;
+  customerAuthLoading: boolean;
+  loginModalOpen: boolean;
+  openLoginModal: (onSuccess?: () => void) => void;
+  closeLoginModal: () => void;
+  signInCustomerWithGoogle: () => Promise<FirebaseUser>;
+  signOutCustomer: () => Promise<void>;
   unreadNotificationCount: number;
   connectionStatus: 'live' | 'reconnecting' | 'offline';
   cart: CartItem[];
@@ -94,6 +104,9 @@ interface StoreContextType {
   addOffer: (offer: Partial<Offer>) => Promise<Offer>;
   updateOffer: (id: string, offer: Partial<Offer>) => Promise<Offer>;
   deleteOffer: (id: string) => Promise<boolean>;
+  addService: (service: Partial<ServiceItem>) => Promise<ServiceItem>;
+  updateService: (id: string, service: Partial<ServiceItem>) => Promise<ServiceItem>;
+  deleteService: (id: string) => Promise<boolean>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   deleteNotification: (id: string) => Promise<void>;
@@ -241,6 +254,13 @@ const defaultSettings: WebsiteSettings = {
     updatedAt: '',
     downloadCount: 0,
   },
+  servicesSection: {
+    enabled: true,
+    sectionTitle: 'আমাদের বিশেষ সার্ভিসসমূহ',
+    sectionSubtitle: 'প্রয়োজনীয় সার্ভিস সম্পর্কে জানতে বা অর্ডার করতে সরাসরি হোয়াটসঅ্যাপ, কল অথবা ফেসবুকে যোগাযোগ করুন।',
+  },
+  riderEnabled: true,
+  requireCustomerLogin: true,
 };
 
 const StoreContext = createContext<StoreContextType | null>(null);
@@ -308,7 +328,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [offerBanners, setOfferBanners] = useState<OfferBanner[]>([]);
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [customerUser, setCustomerUser] = useState<FirebaseUser | null>(null);
+  const [customerAuthLoading, setCustomerAuthLoading] = useState(true);
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const afterLoginCallbackRef = useRef<(() => void) | null>(null);
   const [connectionStatus, setConnectionStatus] = useState<'live' | 'reconnecting' | 'offline'>(() =>
     typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'live'
   );
@@ -887,6 +912,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         if (!firestoreNotifsOk && Array.isArray(data.notifications)) {
           setNotifications(data.notifications);
         }
+        if (Array.isArray(data.services)) {
+          const sortedS = [...data.services].sort((a: ServiceItem, b: ServiceItem) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+          setServices(sortedS);
+        }
       }
     } catch (err) {
       console.warn('Sync notice:', err);
@@ -901,6 +930,42 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  // Listen to Firebase Google Customer Auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(firebaseAuth, (user) => {
+      setCustomerUser(user);
+      setCustomerAuthLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const openLoginModal = useCallback((onSuccess?: () => void) => {
+    afterLoginCallbackRef.current = onSuccess || null;
+    setLoginModalOpen(true);
+  }, []);
+
+  const closeLoginModal = useCallback(() => {
+    afterLoginCallbackRef.current = null;
+    setLoginModalOpen(false);
+  }, []);
+
+  const signInCustomerWithGoogle = useCallback(async (): Promise<FirebaseUser> => {
+    const cred = await signInWithPopup(firebaseAuth, googleProvider);
+    setCustomerUser(cred.user);
+    setLoginModalOpen(false);
+    const cb = afterLoginCallbackRef.current;
+    afterLoginCallbackRef.current = null;
+    if (cb) {
+      setTimeout(() => cb(), 80);
+    }
+    return cred.user;
+  }, []);
+
+  const signOutCustomer = useCallback(async (): Promise<void> => {
+    await signOut(firebaseAuth);
+    setCustomerUser(null);
+  }, []);
 
   // Live Cloud Firestore Real-Time Sync across all phones & devices (Products, Orders, Reviews, Settings, Categories, Messages, FAQ, Sellers, Lucky Coupon)
   useEffect(() => {
@@ -1446,6 +1511,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (effectiveSigs.offersSig !== prev.offersSig && Array.isArray(data.offers)) {
             const sortedO = [...data.offers].sort((a: Offer, b: Offer) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
             setOffers(sortedO);
+          }
+          if (effectiveSigs.servicesSig !== prev.servicesSig && Array.isArray(data.services)) {
+            const sortedS = [...data.services].sort((a: ServiceItem, b: ServiceItem) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+            setServices(sortedS);
           }
           if (effectiveSigs.notificationsSig !== prev.notificationsSig && Array.isArray(data.notifications)) {
             setNotifications(data.notifications);
@@ -2025,12 +2094,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const submitOrder = async (
     orderData: Partial<Order> & { luckyClaimToken?: string }
   ): Promise<Order> => {
+    const mustLogin = settings.requireCustomerLogin !== false;
+    if (mustLogin && !customerUser && !adminToken) {
+      throw new Error('অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।');
+    }
+
     if (inFlightSubmitRef.current) {
       throw new Error('আপনার অর্ডার ইতিমধ্যেই প্রক্রিয়াধীন আছে, অনুগ্রহ করে একটু অপেক্ষা করুন।');
     }
     inFlightSubmitRef.current = true;
 
     try {
+      const customerIdToken = customerUser ? await customerUser.getIdToken().catch(() => '') : '';
       const { luckyClaimToken, ...publicFields } = orderData;
       const sequence = Math.floor(1000 + Math.random() * 9000);
       const orderId = publicFields.id || `SB${Date.now().toString().slice(-4)}${sequence.toString().slice(-2)}`;
@@ -2095,38 +2170,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       let serverErrorMsg = '';
       let persistedOrder: Order = newOrder;
 
-      // Fire direct Firestore write and Server POST concurrently
-      const firestorePromise = withTimeout(
-        setDoc(doc(firestoreDb, 'orders', docId), sanitizeFirestoreData(newOrder)).then(async () => {
-          firestoreOk = true;
-          const orderNotif: AdminNotification = {
-            id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            type: 'order',
-            title: `🔔 নতুন অর্ডার ${displayId}`,
-            message: `${newOrder.customerName} (${newOrder.mobileNumber}) — ৳${newOrder.grandTotal}`,
-            orderId: displayId,
-            read: false,
-            createdAt: timestamp,
-          };
-          setDoc(doc(firestoreDb, 'admin_notifications', orderNotif.id), sanitizeFirestoreData(orderNotif)).catch(() => {});
-          setDoc(
-            doc(firestoreDb, 'settings', 'sync_meta'),
-            { nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, updatedAt: new Date().toISOString(), reason: 'client_order' },
-            { merge: true }
-          ).catch(() => {});
-          return true;
-        }),
-        10000,
-        'Firestore order write timeout'
-      ).catch((err) => {
-        console.warn('Firestore direct order write notice:', err);
-        return false;
-      });
+      // When login is required, skip unauthenticated direct Firestore write and use server-verified endpoint first
+      const firestorePromise = mustLogin && !adminToken
+        ? Promise.resolve(false)
+        : withTimeout(
+            setDoc(doc(firestoreDb, 'orders', docId), sanitizeFirestoreData(newOrder)).then(async () => {
+              firestoreOk = true;
+              const orderNotif: AdminNotification = {
+                id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                type: 'order',
+                title: `🔔 নতুন অর্ডার ${displayId}`,
+                message: `${newOrder.customerName} (${newOrder.mobileNumber}) — ৳${newOrder.grandTotal}`,
+                orderId: displayId,
+                read: false,
+                createdAt: timestamp,
+              };
+              setDoc(doc(firestoreDb, 'admin_notifications', orderNotif.id), sanitizeFirestoreData(orderNotif)).catch(() => {});
+              setDoc(
+                doc(firestoreDb, 'settings', 'sync_meta'),
+                { nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, updatedAt: new Date().toISOString(), reason: 'client_order' },
+                { merge: true }
+              ).catch(() => {});
+              return true;
+            }),
+            10000,
+            'Firestore order write timeout'
+          ).catch((err) => {
+            console.warn('Firestore direct order write notice:', err);
+            return false;
+          });
+
+      const orderHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (customerIdToken) {
+        orderHeaders['X-Customer-Token'] = customerIdToken;
+      }
+      if (adminToken) {
+        orderHeaders['Authorization'] = `Bearer ${adminToken}`;
+      }
 
       const serverPromise = withTimeout(
         fetch('/api/orders', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: orderHeaders,
           body: JSON.stringify({
             ...newOrder,
             ...(luckyClaimToken ? { luckyClaimToken } : {}),
@@ -2732,6 +2817,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return true;
   };
 
+  // ==================== DYNAMIC SERVICES ACTIONS ====================
+  const addService = async (serviceData: Partial<ServiceItem>): Promise<ServiceItem> => {
+    if (!adminToken) throw new Error('সার্ভিস যোগ করতে অ্যাডমিন লগইন প্রয়োজন।');
+    const res = await fetch('/api/services', {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(serviceData),
+    });
+    await handleAdminApiResponse(res);
+    const saved: ServiceItem = await res.json();
+    setServices((prev) =>
+      [...prev.filter((s) => s.id !== saved.id), saved].sort(
+        (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
+      )
+    );
+    return saved;
+  };
+
+  const updateService = async (id: string, serviceData: Partial<ServiceItem>): Promise<ServiceItem> => {
+    if (!adminToken) throw new Error('সার্ভিস আপডেট করতে অ্যাডমিন লগইন প্রয়োজন।');
+    const res = await fetch(`/api/services/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(serviceData),
+    });
+    await handleAdminApiResponse(res);
+    const saved: ServiceItem = await res.json();
+    setServices((prev) =>
+      prev
+        .map((s) => (s.id === id ? saved : s))
+        .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0))
+    );
+    return saved;
+  };
+
+  const deleteService = async (id: string): Promise<boolean> => {
+    if (!adminToken) throw new Error('সার্ভিস মুছতে অ্যাডমিন লগইন প্রয়োজন।');
+    const cleanId = String(id).trim();
+    const res = await fetch(`/api/services/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    await handleAdminApiResponse(res);
+    setServices((prev) => prev.filter((s) => String(s.id).trim() !== cleanId));
+    return true;
+  };
+
   // ==================== NOTIFICATION CENTER ACTIONS ====================
   const markNotificationRead = async (id: string) => {
     if (!adminToken) return;
@@ -2922,7 +3054,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         sellers,
         offerBanners,
         offers,
+        services,
         notifications,
+        customerUser,
+        customerAuthLoading,
+        loginModalOpen,
+        openLoginModal,
+        closeLoginModal,
+        signInCustomerWithGoogle,
+        signOutCustomer,
         unreadNotificationCount,
         connectionStatus,
         cart,
@@ -2959,6 +3099,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addOffer,
         updateOffer,
         deleteOffer,
+        addService,
+        updateService,
+        deleteService,
         markNotificationRead,
         markAllNotificationsRead,
         deleteNotification,

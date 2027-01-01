@@ -17,11 +17,15 @@ import {
   Heart,
   Gift,
   Tag,
+  LogIn,
+  LogOut,
+  User,
 } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { BrandLogo } from './common/BrandLogo';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { ShortcutDownloadButton } from './common/ShortcutDownloadButton';
+import { buildWhatsAppChatUrl, cleanBdPhoneNumber } from '../utils/phoneUtils';
 
 interface HeaderProps {
   onOpenCart: () => void;
@@ -60,8 +64,17 @@ export const Header: React.FC<HeaderProps> = ({
     isAdmin,
     orders,
     connectionStatus,
+    customerUser,
+    openLoginModal,
+    signOutCustomer,
   } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const hotlinePrimary = cleanBdPhoneNumber(settings.officialPhone || '01932-813616');
+  const hotlineSecondary = cleanBdPhoneNumber(settings.secondaryPhone || '01913178633');
+  const whatsappDisplay = cleanBdPhoneNumber(settings.whatsappNumber || settings.officialPhone || '01932-813616');
+  const whatsappHref = buildWhatsAppChatUrl(settings.whatsappNumber || settings.officialPhone || '01932-813616');
+  const hotlineSecondaryHref = `tel:${hotlineSecondary.replace(/[^0-9+]/g, '')}`;
   const [isListening, setIsListening] = useState(false);
 
   const pendingOrdersCount = orders.filter((o) => o.status === 'Pending').length;
@@ -135,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Top Contact, Live Sync & Official Facebook Page Bar (Always Visible at Very Top) */}
       <div className="bg-emerald-950 text-emerald-100 text-[11px] sm:text-xs py-1.5 px-3 sm:px-6">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="w-full mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold text-[10px] shrink-0 ${
@@ -192,31 +205,31 @@ export const Header: React.FC<HeaderProps> = ({
             )}
             <span className="text-emerald-500/40">/</span>
             <a
-              href="https://wa.me/8801932813616"
+              href={whatsappHref}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-emerald-200 hover:text-amber-300 font-semibold transition-colors whitespace-nowrap tabular-nums"
-              title="হোয়াটসঅ্যাপ ও কল: 01932-813616"
+              title={`হোয়াটসঅ্যাপ ও কল: ${whatsappDisplay}`}
             >
               <MessageCircle className="w-3 h-3 text-emerald-400 shrink-0 sm:hidden" />
               <span className="hidden sm:inline font-normal">WhatsApp:</span>
-              <span className="text-white">01932-813616</span>
+              <span className="text-white">{whatsappDisplay}</span>
             </a>
             <span className="text-emerald-500/40">/</span>
             <a
-              href="tel:01913178633"
+              href={hotlineSecondaryHref || `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`}
               className="inline-flex items-center gap-1 text-amber-300 hover:text-white font-semibold transition-colors whitespace-nowrap tabular-nums"
-              title="হটলাইন কল করুন: 01913178633"
+              title={`হটলাইন কল করুন: ${hotlineSecondary}`}
             >
               <Phone className="w-3 h-3 shrink-0" />
-              <span>01913178633</span>
+              <span>{hotlineSecondary}</span>
             </a>
           </div>
         </div>
       </div>
 
       {/* Main Navigation Row */}
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-2.5">
+      <div className="w-full mx-auto px-3 sm:px-6 py-2 sm:py-2.5">
         <div className="flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand Logo & Wordmark */}
           <div
@@ -266,13 +279,14 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right Compact Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <ShortcutDownloadButton variant="nav" />
-
-            <PWAInstallButton variant="nav" />
+            <div className="hidden md:inline-flex items-center gap-1.5">
+              <ShortcutDownloadButton variant="nav" />
+              <PWAInstallButton variant="nav" />
+            </div>
 
             <button
               onClick={onOpenShare}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-gray-800 bg-amber-400/90 hover:bg-amber-400 rounded-xl transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold text-gray-800 bg-amber-400/90 hover:bg-amber-400 rounded-xl transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
               title="শেয়ার করুন"
             >
               <Share2 className="w-3.5 h-3.5" />
@@ -345,6 +359,42 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               )}
             </button>
+
+            {customerUser ? (
+              <div className="hidden sm:inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-xl bg-emerald-50 border border-emerald-200 shrink-0">
+                {customerUser.photoURL ? (
+                  <img
+                    src={customerUser.photoURL}
+                    alt={customerUser.displayName || 'User'}
+                    className="w-5 h-5 rounded-full object-cover border border-emerald-300"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <User className="w-4 h-4 text-emerald-700" />
+                )}
+                <span className="hidden lg:inline text-[11px] font-bold text-emerald-950 max-w-20 truncate">
+                  {customerUser.displayName || customerUser.email?.split('@')[0] || 'ক্রেতা'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => signOutCustomer()}
+                  className="p-0.5 text-rose-600 hover:text-rose-800 cursor-pointer"
+                  title="লগআউট করুন"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openLoginModal()}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-xl text-emerald-900 bg-white hover:bg-emerald-50 border border-emerald-300 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                title="Google দিয়ে লগইন করুন"
+              >
+                <LogIn className="w-3.5 h-3.5 text-emerald-700" />
+                <span>লগইন</span>
+              </button>
+            )}
 
             {isAdmin && (
               <button
@@ -517,22 +567,66 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           )}
 
+          {/* Customer Login / Profile in Mobile Menu */}
+          {customerUser ? (
+            <div className="flex items-center justify-between gap-2 py-2 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                {customerUser.photoURL ? (
+                  <img
+                    src={customerUser.photoURL}
+                    alt={customerUser.displayName || 'User'}
+                    className="w-6 h-6 rounded-full object-cover border border-emerald-300 shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <User className="w-4 h-4 text-emerald-700 shrink-0" />
+                )}
+                <span className="font-bold text-emerald-950 truncate">
+                  {customerUser.displayName || customerUser.email || 'লগইন করা আছে'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  signOutCustomer();
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg border border-rose-200 shrink-0 cursor-pointer"
+              >
+                <LogOut className="w-3 h-3" />
+                <span>লগআউট</span>
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                openLoginModal();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-black text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-xl cursor-pointer"
+            >
+              <LogIn className="w-4 h-4 text-emerald-800" />
+              <span>Google দিয়ে লগইন করুন (অর্ডার করতে)</span>
+            </button>
+          )}
+
           <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-gray-100 text-xs">
             <a
-              href="https://wa.me/8801932813616"
+              href={whatsappHref}
               target="_blank"
               rel="noreferrer"
               className="flex items-center justify-center gap-1.5 py-2 px-2 font-semibold text-emerald-800 bg-emerald-50 rounded-xl"
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums truncate">01932-813616</span>
+              <span className="tabular-nums truncate">{whatsappDisplay}</span>
             </a>
             <a
-              href="tel:01913178633"
+              href={hotlineSecondaryHref}
               className="flex items-center justify-center gap-1.5 py-2 px-2 font-semibold text-amber-900 bg-amber-50 rounded-xl"
             >
               <Phone className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums truncate">01913178633</span>
+              <span className="tabular-nums truncate">{hotlineSecondary}</span>
             </a>
           </div>
 

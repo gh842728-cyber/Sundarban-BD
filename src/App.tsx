@@ -6,11 +6,14 @@ import { Footer } from './components/Footer';
 import { HeroBanner } from './components/HeroBanner';
 import { OfferBannerSlider } from './components/OfferBannerSlider';
 import { ProductCard } from './components/ProductCard';
+import { ServicesSection } from './components/ServicesSection';
 import { FacebookPageCard } from './components/FacebookPageCard';
 import { BrandLogo } from './components/common/BrandLogo';
 import { LiveSyncNotificationToast } from './components/common/LiveSyncNotificationToast';
+import { CustomerLoginModal } from './components/common/CustomerLoginModal';
 import { ShareModal } from './components/ShareModal';
 import { AiShoppingAssistant } from './components/AiShoppingAssistant';
+import { FestivalGreetingWidget } from './components/FestivalGreetingWidget';
 import { buildWhatsAppChatUrl } from './utils/phoneUtils';
 import { Product, Order } from './types';
 
@@ -109,6 +112,9 @@ const SellerPortalModal = lazyWithRetry(() =>
 const SuperAdminDashboard = lazyWithRetry(() =>
   import('./components/admin/SuperAdminDashboard').then((m) => ({ default: m.SuperAdminDashboard }))
 );
+const RiderPortal = lazyWithRetry(() =>
+  import('./components/rider/RiderPortal').then((m) => ({ default: m.RiderPortal }))
+);
 const LegalModal = lazyWithRetry(() =>
   import('./components/LegalModals').then((m) => ({ default: m.LegalModal }))
 );
@@ -157,6 +163,8 @@ function MarketplaceMain() {
     settings,
     isLoading,
     isAdmin,
+    customerUser,
+    openLoginModal,
     luckyCoupon,
     myLuckyClaim,
     cartCount,
@@ -188,6 +196,25 @@ function MarketplaceMain() {
     return (
       window.location.pathname === '/admin' ||
       window.location.pathname.startsWith('/admin/')
+    );
+  }, []);
+
+  const isStandaloneRiderApp = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.pathname === '/rider' ||
+      window.location.pathname.startsWith('/rider/')
+    );
+  }, []);
+
+  const isStandaloneGreetingPage = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const p = window.location.pathname;
+    return (
+      p === '/greeting' ||
+      p.startsWith('/greeting/') ||
+      p === '/wish' ||
+      p.startsWith('/wish/')
     );
   }, []);
 
@@ -449,27 +476,41 @@ function MarketplaceMain() {
     setWelcomeNoticeOpen(false);
   };
 
-  // Direct single-product order with quantity + variant support
+  // Direct single-product order with quantity + variant support (login-gated when enabled)
   const handleDirectOrder = (
     product: Product,
     quantity = 1,
     selectedSize?: string,
     selectedColor?: string
   ) => {
-    setDirectProduct(product);
-    setDirectOrderInitialQuantity(quantity);
-    setDirectOrderInitialSize(selectedSize);
-    setDirectOrderInitialColor(selectedColor);
-    setDirectOrderOpen(true);
+    const openOrder = () => {
+      setDirectProduct(product);
+      setDirectOrderInitialQuantity(quantity);
+      setDirectOrderInitialSize(selectedSize);
+      setDirectOrderInitialColor(selectedColor);
+      setDirectOrderOpen(true);
+    };
+    if (settings.requireCustomerLogin !== false && !customerUser && !isAdmin) {
+      openLoginModal(openOrder);
+      return;
+    }
+    openOrder();
   };
 
-  // Cart checkout
+  // Cart checkout (login-gated when enabled)
   const handleProceedFromCart = () => {
-    setDirectProduct(null);
-    setDirectOrderInitialQuantity(1);
-    setDirectOrderInitialSize(undefined);
-    setDirectOrderInitialColor(undefined);
-    setDirectOrderOpen(true);
+    const openCartCheckout = () => {
+      setDirectProduct(null);
+      setDirectOrderInitialQuantity(1);
+      setDirectOrderInitialSize(undefined);
+      setDirectOrderInitialColor(undefined);
+      setDirectOrderOpen(true);
+    };
+    if (settings.requireCustomerLogin !== false && !customerUser && !isAdmin) {
+      openLoginModal(openCartCheckout);
+      return;
+    }
+    openCartCheckout();
   };
 
   // Order submission success
@@ -551,6 +592,34 @@ function MarketplaceMain() {
     );
   }
 
+  // Dedicated Standalone Rider Delivery Panel (/rider) — isolated role, zero storefront underneath
+  if (isStandaloneRiderApp) {
+    return (
+      <div className="min-h-screen bg-slate-950 font-sans text-gray-900">
+        <ModalErrorBoundary>
+          <Suspense
+            fallback={
+              <div className="min-h-screen flex items-center justify-center bg-slate-950 text-white text-sm font-bold">
+                SBD Rider লোড হচ্ছে...
+              </div>
+            }
+          >
+            <RiderPortal />
+          </Suspense>
+        </ModalErrorBoundary>
+      </div>
+    );
+  }
+
+  // Standalone Full-Screen Festival Greeting Page (/greeting or /wish) — shareable directly without browsing the store
+  if (isStandaloneGreetingPage) {
+    return (
+      <div className="min-h-[100dvh] w-full font-sans">
+        <FestivalGreetingWidget standaloneMode={true} />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-gray-900 selection:bg-emerald-200">
       {/* 1. Header Navigation */}
@@ -608,7 +677,12 @@ function MarketplaceMain() {
         }}
       />
 
-      <div className="flex-1 max-w-7xl w-full mx-auto pb-12">
+      <div className="flex-1 w-full mx-auto pb-20 sm:pb-12">
+        {/* 1.2 Non-Blocking Inline Festival Greeting Bar (opens full-screen greeting card) */}
+        <ModalErrorBoundary>
+          <FestivalGreetingWidget />
+        </ModalErrorBoundary>
+
         {/* 1.5 Dynamic Admin-Managed Offer Banner Slider */}
         <OfferBannerSlider
           onOpenOfferPage={(id) => {
@@ -789,7 +863,7 @@ function MarketplaceMain() {
           </div>
 
           {isLoading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5">
               {[1, 2, 3, 4].map((i) => (
                 <div
                   key={i}
@@ -803,7 +877,7 @@ function MarketplaceMain() {
               ))}
             </div>
           ) : filteredProducts.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 sm:gap-5">
               {filteredProducts.map((product, idx) => (
                 <ProductCard
                   key={product.id}
@@ -868,6 +942,9 @@ function MarketplaceMain() {
             </div>
           )}
         </section>
+
+        {/* 5.5 Dynamic Expandable Services Section (Hidden when empty or disabled) */}
+        <ServicesSection />
 
         {/* 6. Facebook Official Page Showcase */}
         <FacebookPageCard />
@@ -1093,6 +1170,9 @@ function MarketplaceMain() {
         )}
         </Suspense>
       </ModalErrorBoundary>
+
+      {/* Customer Google Login Modal */}
+      <CustomerLoginModal />
     </div>
   );
 }

@@ -50,6 +50,9 @@ import {
   Image as ImageIcon,
   Tag,
   FileDown,
+  Bike,
+  Briefcase,
+  Sparkles,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { Product, Order, OrderStatus, MeasurementUnit } from '../../types';
@@ -65,6 +68,9 @@ import { OfferManagementView } from './OfferManagementView';
 import { StockManagementView } from './StockManagementView';
 import { NotificationCenterView } from './NotificationCenterView';
 import { ShortcutDownloadView } from './ShortcutDownloadView';
+import { ServicesManagementView } from './ServicesManagementView';
+import { RiderSettingsView } from './RiderSettingsView';
+import { FestivalGreetingView } from './FestivalGreetingView';
 
 interface SuperAdminDashboardProps {
   isOpen: boolean;
@@ -100,6 +106,9 @@ type AdminView =
   | 'invoices'
   | 'faq'
   | 'reviews'
+  | 'services'
+  | 'rider'
+  | 'greetings'
   | 'shortcutDownload'
   | 'auditLog';
 
@@ -903,6 +912,39 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         </button>
 
         <button
+          onClick={() => setCurrentView('services')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+            currentView === 'services'
+              ? 'bg-emerald-800 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          🛠️ সার্ভিস
+        </button>
+
+        <button
+          onClick={() => setCurrentView('rider')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+            currentView === 'rider'
+              ? 'bg-emerald-800 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          🛵 রাইডার
+        </button>
+
+        <button
+          onClick={() => setCurrentView('greetings')}
+          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+            currentView === 'greetings'
+              ? 'bg-emerald-800 text-white shadow-xs'
+              : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+          }`}
+        >
+          🎉 শুভেচ্ছা
+        </button>
+
+        <button
           onClick={() => setCurrentView('shortcutDownload')}
           className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
             currentView === 'shortcutDownload'
@@ -935,8 +977,8 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
         </button>
       </div>
 
-      {/* 4. MAIN BODY CONTAINER */}
-      <div className="flex-1 max-w-4xl w-full mx-auto p-3 sm:p-5 pb-16">
+      {/* 4. MAIN BODY CONTAINER (Full-Screen Responsive Width) */}
+      <div className="flex-1 w-full mx-auto p-3 sm:p-5 lg:px-8 pb-16">
         {/* ================= VIEW 1: DASHBOARD (Matching Screenshot 1) ================= */}
         {currentView === 'dashboard' && (
           <div className="space-y-4">
@@ -1521,7 +1563,55 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                 <span className="text-xs text-gray-400">লোগো, ডোমেইন ও ফেসবুক</span>
               </button>
 
-              {/* 15A. Shortcut Download Manager */}
+              {/* 15A. Services Manager */}
+              <button
+                onClick={() => setCurrentView('services')}
+                className="w-full py-3 px-2 flex items-center justify-between hover:bg-emerald-50/70 rounded-xl text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Briefcase className="w-5 h-5 text-emerald-700" />
+                  <span className="font-semibold text-gray-800">
+                    সার্ভিস ও গ্যালারি ম্যানেজার (Services)
+                  </span>
+                </div>
+                <span className="text-xs text-emerald-700 font-bold">
+                  {settings.servicesSection?.enabled !== false ? 'চালু' : 'বন্ধ'}
+                </span>
+              </button>
+
+              {/* 15B. Rider Panel Settings */}
+              <button
+                onClick={() => setCurrentView('rider')}
+                className="w-full py-3 px-2 flex items-center justify-between hover:bg-emerald-50/70 rounded-xl text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Bike className="w-5 h-5 text-amber-600" />
+                  <span className="font-semibold text-gray-800">
+                    রাইডার প্যানেল ও পাসওয়ার্ড (/rider)
+                  </span>
+                </div>
+                <span className="text-xs text-emerald-700 font-bold">
+                  {settings.riderEnabled !== false ? 'চালু' : 'বন্ধ'}
+                </span>
+              </button>
+
+              {/* 15C. Festival Greeting & Stickers Manager */}
+              <button
+                onClick={() => setCurrentView('greetings')}
+                className="w-full py-3 px-2 flex items-center justify-between hover:bg-amber-50/70 rounded-xl text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Sparkles className="w-5 h-5 text-amber-500" />
+                  <span className="font-semibold text-gray-800">
+                    উৎসব শুভেচ্ছা আইকন ও স্টিকার
+                  </span>
+                </div>
+                <span className="text-xs text-emerald-700 font-bold">
+                  {settings.festivalGreeting?.enabled !== false ? 'চালু' : 'বন্ধ'}
+                </span>
+              </button>
+
+              {/* 15D. Shortcut Download Manager */}
               <button
                 onClick={() => setCurrentView('shortcutDownload')}
                 className="w-full py-3 px-2 flex items-center justify-between hover:bg-emerald-50/70 rounded-xl text-left transition-colors cursor-pointer"
@@ -2874,6 +2964,21 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
             {/* 0E. SHORTCUT DOWNLOAD MANAGER */}
             {currentView === 'shortcutDownload' && (
               <ShortcutDownloadView onNotify={triggerSaveToast} />
+            )}
+
+            {/* 0F. DYNAMIC SERVICES MANAGER */}
+            {currentView === 'services' && (
+              <ServicesManagementView onNotify={triggerSaveToast} />
+            )}
+
+            {/* 0G. RIDER PANEL SETTINGS */}
+            {currentView === 'rider' && (
+              <RiderSettingsView onNotify={triggerSaveToast} />
+            )}
+
+            {/* 0H. FESTIVAL GREETING & STICKERS */}
+            {currentView === 'greetings' && (
+              <FestivalGreetingView onNotify={triggerSaveToast} />
             )}
 
             {/* 1. CATEGORIES MANAGEMENT */}
@@ -4516,11 +4621,32 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-gray-700 mb-1">অফিসিয়াল ফোন নম্বর:</label>
+                      <label className="block font-semibold text-gray-700 mb-1">হটলাইন / কল নম্বর ১:</label>
                       <input
                         type="text"
                         value={settingsDraft.officialPhone}
                         onChange={(e) => setSettingsDraft((prev) => ({ ...prev, officialPhone: e.target.value }))}
+                        placeholder="01932-813616"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">হটলাইন / কল নম্বর ২ (ঐচ্ছিক):</label>
+                      <input
+                        type="text"
+                        value={settingsDraft.secondaryPhone ?? '01913178633'}
+                        onChange={(e) => setSettingsDraft((prev) => ({ ...prev, secondaryPhone: e.target.value }))}
+                        placeholder="01913178633"
+                        className="w-full px-3 py-2 border border-gray-300 rounded-xl font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">WhatsApp নম্বর:</label>
+                      <input
+                        type="text"
+                        value={settingsDraft.whatsappNumber}
+                        onChange={(e) => setSettingsDraft((prev) => ({ ...prev, whatsappNumber: e.target.value }))}
+                        placeholder="01932-813616"
                         className="w-full px-3 py-2 border border-gray-300 rounded-xl font-bold"
                       />
                     </div>
@@ -4591,10 +4717,11 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           brandName: settingsDraft.brandName,
                           tagline: settingsDraft.tagline,
                           officialPhone: settingsDraft.officialPhone,
-                          whatsappNumber: settingsDraft.officialPhone,
+                          secondaryPhone: settingsDraft.secondaryPhone,
+                          whatsappNumber: settingsDraft.whatsappNumber,
                           shopDetails: settingsDraft.shopDetails,
                         },
-                        '✓ দোকান প্রোফাইল সফলভাবে লাইভে আপডেট হয়েছে!'
+                        '✓ দোকান প্রোফাইল ও যোগাযোগের নম্বর সফলভাবে লাইভে আপডেট হয়েছে!'
                       )
                     }
                     className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-xl text-xs transition-colors cursor-pointer disabled:opacity-50"
@@ -4756,6 +4883,36 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     </div>
                   </div>
 
+                  {/* Customer Login Requirement Toggle */}
+                  <div className="p-3.5 bg-emerald-50/70 rounded-xl border border-emerald-200 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="font-black text-emerald-950 block text-xs">
+                        অর্ডার করতে কাস্টমার লগইন বাধ্যতামূলক
+                      </span>
+                      <span className="text-[11px] text-emerald-800 block mt-0.5">
+                        চালু থাকলে সবাই পণ্য দেখতে পারবে, কিন্তু অর্ডার করতে Google লগইন লাগবে।
+                      </span>
+                    </div>
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.requireCustomerLogin !== false}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSettingsDraft((prev) => ({ ...prev, requireCustomerLogin: checked }));
+                          saveSettingsPatch(
+                            { requireCustomerLogin: checked },
+                            checked
+                              ? '✓ অর্ডার করতে লগইন বাধ্যতামূলক করা হয়েছে!'
+                              : '✓ লগইন ছাড়াই অর্ডার করা চালু হয়েছে!'
+                          );
+                        }}
+                        className="sr-only peer"
+                      />
+                      <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                    </label>
+                  </div>
+
                   <button
                     type="button"
                     disabled={isSavingSettings}
@@ -4767,6 +4924,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           facebookPageName: settingsDraft.facebookPageName,
                           welcomeNoticeEnabled: settingsDraft.welcomeNoticeEnabled,
                           welcomeNoticeText: settingsDraft.welcomeNoticeText,
+                          requireCustomerLogin: settingsDraft.requireCustomerLogin !== false,
                         },
                         '✓ ওয়েবসাইট সেটিংস সফলভাবে লাইভে সংরক্ষিত হয়েছে!'
                       )

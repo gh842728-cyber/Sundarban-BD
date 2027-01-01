@@ -95,7 +95,7 @@ export const OfferShowcasePage: React.FC<OfferShowcasePageProps> = ({
 
       {/* Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-6">
-        <div className="max-w-6xl mx-auto space-y-6">
+        <div className="w-full mx-auto space-y-6">
           {activeOffers.length === 0 ? (
             <div className="bg-white rounded-3xl p-10 text-center border border-gray-200 shadow-xs space-y-3 max-w-lg mx-auto my-8">
               <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">

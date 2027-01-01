@@ -61,7 +61,7 @@ export const FlashSaleBanner: React.FC<{ onExploreOffers?: () => void }> = ({ on
 
   return (
     <div className="bg-gradient-to-r from-rose-700 via-amber-600 to-emerald-800 text-white border-b border-amber-300/60 shadow-sm">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div className="w-full mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 min-w-0">
           <div className="p-1 rounded-lg bg-black/20 shrink-0">
             <Flame className="w-4 h-4 text-amber-300 fill-amber-300" />

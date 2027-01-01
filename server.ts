@@ -163,6 +163,31 @@ const initialSettings = {
     updatedAt: '',
     downloadCount: 0,
   },
+  servicesSection: {
+    enabled: true,
+    sectionTitle: 'আমাদের বিশেষ সার্ভিসসমূহ',
+    sectionSubtitle: 'প্রয়োজনীয় সার্ভিস সম্পর্কে জানতে বা অর্ডার করতে সরাসরি হোয়াটসঅ্যাপ, কল অথবা ফেসবুকে যোগাযোগ করুন।',
+  },
+  riderEnabled: true,
+  riderPassword: '',
+  riderPasswordUpdatedAt: '',
+  requireCustomerLogin: true,
+  festivalGreeting: {
+    enabled: true,
+    occasion: 'thanks',
+    buttonLabel: 'শুভেচ্ছা',
+    title: 'শুভেচ্ছা ও ভালোবাসা!',
+    message:
+      'SUNDARBAN BD পরিবারের পক্ষ থেকে আপনাকে ও আপনার পরিবারকে জানাই আন্তরিক শুভেচ্ছা ও ভালোবাসা। প্রতিটি উৎসবে আমাদের পাশে থাকার জন্য অসংখ্য ধন্যবাদ!',
+    senderName: 'SUNDARBAN BD পরিবার',
+    stickers: ['sparkle_heart', 'gift_box', 'flower_garland'],
+    customImageUrl: '',
+    theme: 'emerald',
+    autoOpenOnce: false,
+    showConfetti: true,
+    greetingId: 'default-welcome',
+    updatedAt: '',
+  },
 };
 
 interface LuckyCouponServerRecord {
@@ -194,6 +219,7 @@ interface DatabaseSchema {
   settings: typeof initialSettings;
   sellers: any[];
   adminSessions: Record<string, number>;
+  riderSessions: Record<string, { createdAt: number; name?: string }>;
   orderSequence: number;
   reviews: any[];
   loginHistory: any[];
@@ -202,6 +228,7 @@ interface DatabaseSchema {
   luckyCoupon: LuckyCouponServerRecord | null;
   offerBanners: any[];
   offers: any[];
+  services: any[];
   adminNotifications: any[];
 }
 
@@ -362,6 +389,7 @@ function loadDatabase(): DatabaseSchema {
         settings: initialSettings,
         sellers: [],
         adminSessions: {},
+        riderSessions: {},
         orderSequence: 1024,
         reviews: [],
         loginHistory: [],
@@ -370,6 +398,7 @@ function loadDatabase(): DatabaseSchema {
         luckyCoupon: initialLuckyCoupon,
         offerBanners: [],
         offers: [],
+        services: [],
         adminNotifications: [],
       };
       fs.writeFileSync(DB_FILE, JSON.stringify(defaultDb, null, 2), 'utf-8');
@@ -386,6 +415,7 @@ function loadDatabase(): DatabaseSchema {
       settings: parsed.settings ? { ...initialSettings, ...parsed.settings } : initialSettings,
       sellers: Array.isArray(parsed.sellers) ? parsed.sellers : [],
       adminSessions: parsed.adminSessions || {},
+      riderSessions: parsed.riderSessions && typeof parsed.riderSessions === 'object' ? parsed.riderSessions : {},
       orderSequence: typeof parsed.orderSequence === 'number' ? parsed.orderSequence : 1024,
       reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
       loginHistory: Array.isArray(parsed.loginHistory) ? parsed.loginHistory : [],
@@ -394,6 +424,7 @@ function loadDatabase(): DatabaseSchema {
       luckyCoupon: parsed.luckyCoupon === undefined ? initialLuckyCoupon : parsed.luckyCoupon,
       offerBanners: Array.isArray(parsed.offerBanners) ? parsed.offerBanners : [],
       offers: Array.isArray(parsed.offers) ? parsed.offers : [],
+      services: Array.isArray(parsed.services) ? parsed.services : [],
       adminNotifications: Array.isArray(parsed.adminNotifications) ? parsed.adminNotifications : [],
     };
   } catch (err) {
@@ -407,6 +438,7 @@ function loadDatabase(): DatabaseSchema {
       settings: initialSettings,
       sellers: [],
       adminSessions: {},
+      riderSessions: {},
       orderSequence: 1024,
       reviews: [],
       loginHistory: [],
@@ -415,6 +447,7 @@ function loadDatabase(): DatabaseSchema {
       luckyCoupon: initialLuckyCoupon,
       offerBanners: [],
       offers: [],
+      services: [],
       adminNotifications: [],
     };
   }
@@ -840,6 +873,34 @@ async function syncWithFirestore(): Promise<void> {
       db.adminNotifications = remoteNotifs.slice(0, 150);
     }
 
+    // 9e. Dynamic Services stored inside settings/svc_registry + settings/svc_<id> (zero rules change, scales cleanly)
+    try {
+      const regSnap = await getDoc(doc(firestoreDb, 'settings', 'svc_registry'));
+      if (regSnap.exists()) {
+        const ids = Array.isArray(regSnap.data()?.ids)
+          ? (regSnap.data()?.ids as unknown[]).map((x) => String(x || '').trim()).filter(Boolean)
+          : [];
+        if (ids.length > 0) {
+          const svcSnaps = await Promise.allSettled(
+            ids.slice(0, 60).map((sid) => getDoc(doc(firestoreDb, 'settings', `svc_${sid}`)))
+          );
+          const loadedServices: any[] = [];
+          svcSnaps.forEach((r, idx) => {
+            if (r.status === 'fulfilled' && r.value.exists()) {
+              const sData = r.value.data();
+              if (sData && !sData.deleted && sData.title) {
+                loadedServices.push({ ...sData, id: ids[idx] });
+              }
+            }
+          });
+          loadedServices.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+          db.services = loadedServices;
+        } else {
+          db.services = [];
+        }
+      }
+    } catch {}
+
       // 10. Mirror local admin session tokens ONLY ONCE at server startup (login route writes new tokens directly)
       if (!hasMirroredInitialSessions) {
         hasMirroredInitialSessions = true;
@@ -1108,8 +1169,9 @@ function getSyncSignatures() {
     reviewsSig: buildCollectionSig(db.reviews, ['id', 'createdAt']),
     bannersSig: buildCollectionSig(db.offerBanners, ['id', 'updatedAt', 'active', 'sortOrder', 'title', 'imageUrl']),
     offersSig: buildCollectionSig(db.offers, ['id', 'updatedAt', 'active', 'sortOrder', 'offerPrice', 'title']),
+    servicesSig: buildCollectionSig(db.services, ['id', 'updatedAt', 'active', 'sortOrder', 'title']),
     notificationsSig: buildCollectionSig(db.adminNotifications, ['id', 'read', 'createdAt']),
-    settingsSig: `${String(s.updatedAt || '')}:${String(s.whatsappNumber || '')}:${String(s.flashSale?.enabled ?? '')}:${String(s.offerBannerEnabled ?? '')}:${String(s.coupons?.length ?? 0)}:${String(s.deliveryZone || '')}:${String(s.customDomainUrl || '')}:${String(s.seoSettings?.googleVerificationCode || '')}:${String(s.seoSettings?.title || '')}:${String(s.shortcutDownload?.enabled ?? '')}:${String(s.shortcutDownload?.updatedAt || '')}`,
+    settingsSig: `${String(s.updatedAt || '')}:${String(s.whatsappNumber || '')}:${String(s.flashSale?.enabled ?? '')}:${String(s.offerBannerEnabled ?? '')}:${String(s.coupons?.length ?? 0)}:${String(s.deliveryZone || '')}:${String(s.customDomainUrl || '')}:${String(s.seoSettings?.googleVerificationCode || '')}:${String(s.seoSettings?.title || '')}:${String(s.shortcutDownload?.enabled ?? '')}:${String(s.shortcutDownload?.updatedAt || '')}:${String(s.servicesSection?.enabled ?? '')}:${String(s.servicesSection?.sectionTitle || '')}:${String(s.riderEnabled ?? true)}:${String(s.festivalGreeting?.enabled ?? '')}:${String(s.festivalGreeting?.greetingId || '')}:${String(s.festivalGreeting?.updatedAt || '')}`,
     luckySig: db.luckyCoupon ? `${db.luckyCoupon.id}:${db.luckyCoupon.updatedAt}:${db.luckyCoupon.isClaimed}:${db.luckyCoupon.isRedeemed}:${db.luckyCoupon.active}` : 'none',
     serverTime: new Date().toISOString(),
   };
@@ -1377,8 +1439,14 @@ async function startServer() {
 
     const requestPath = req.path && req.path !== '/index.html' ? req.path : '/';
     const isAdminRoute = requestPath === '/admin' || requestPath.startsWith('/admin/');
+    const isRiderRoute = requestPath === '/rider' || requestPath.startsWith('/rider/');
+    const isGreetingRoute =
+      requestPath === '/greeting' ||
+      requestPath.startsWith('/greeting/') ||
+      requestPath === '/wish' ||
+      requestPath.startsWith('/wish/');
     const canonicalUrl = `${baseUrl}${requestPath === '/' ? '/' : requestPath}`;
-    const robotsDirective = isAdminRoute
+    const robotsDirective = isAdminRoute || isRiderRoute
       ? 'noindex, nofollow'
       : seo.indexable
       ? 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
@@ -1430,8 +1498,12 @@ async function startServer() {
       `<meta name="twitter:description" content="${escapeHtmlAttr(seo.description)}" />`
     );
     const brandTitle = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
-    const appTitle = isAdminRoute ? `${brandTitle} Admin` : brandTitle;
-    const shortAppTitle = isAdminRoute ? 'SBD Admin' : brandTitle;
+    const appTitle = isAdminRoute
+      ? `${brandTitle} Admin`
+      : isRiderRoute
+      ? `${brandTitle} Rider`
+      : brandTitle;
+    const shortAppTitle = isAdminRoute ? 'SBD Admin' : isRiderRoute ? 'SBD Rider' : brandTitle;
     out = out.replace(
       /<meta\s+name=["']application-name["'][\s\S]*?\/?>/i,
       `<meta name="application-name" content="${escapeHtmlAttr(appTitle)}" />`
@@ -1445,6 +1517,29 @@ async function startServer() {
       out = out.replace(
         /<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i,
         `<link rel="manifest" href="/admin-manifest.json" />`
+      );
+    } else if (isRiderRoute) {
+      out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlText(appTitle)} — ডেলিভারি রাইডার অ্যাপ</title>`);
+      out = out.replace(
+        /<link\s+rel=["']manifest["']\s+href=["']\/manifest\.json["']\s*\/?>/i,
+        `<link rel="manifest" href="/rider-manifest.json" />`
+      );
+    } else if (isGreetingRoute) {
+      const grt = (db.settings as any)?.festivalGreeting || {};
+      const gTitle = `${String(grt.title || 'শুভেচ্ছা ও ভালোবাসা!').trim()} — ${brandTitle}`;
+      const gDesc = String(grt.message || `${brandTitle} পরিবারের পক্ষ থেকে আন্তরিক শুভেচ্ছা!`).trim();
+      out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtmlText(gTitle)}</title>`);
+      out = out.replace(
+        /<meta\s+property=["']og:title["'][\s\S]*?\/?>/i,
+        `<meta property="og:title" content="${escapeHtmlAttr(gTitle)}" />`
+      );
+      out = out.replace(
+        /<meta\s+property=["']og:description["'][\s\S]*?\/?>/i,
+        `<meta property="og:description" content="${escapeHtmlAttr(gDesc)}" />`
+      );
+      out = out.replace(
+        /<meta\s+name=["']description["'][\s\S]*?\/?>/i,
+        `<meta name="description" content="${escapeHtmlAttr(gDesc)}" />`
       );
     }
     out = out.replace(
@@ -1473,7 +1568,7 @@ async function startServer() {
     if (!seo.indexable) {
       return res.send(`User-agent: *\nDisallow: /\n`);
     }
-    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
+    res.send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\nDisallow: /rider\n\nSitemap: ${baseUrl}/sitemap.xml\n`);
   });
 
   app.get('/sitemap.xml', (req: Request, res: Response) => {
@@ -1573,6 +1668,31 @@ async function startServer() {
       orientation: 'portrait',
       start_url: '/admin',
       scope: '/admin',
+      lang: 'bn',
+      icons: [
+        { src: '/pwa-192x192.png?v=20261227', sizes: '192x192', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'any' },
+        { src: '/pwa-512x512-maskable.png?v=20261227', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      ],
+    });
+  });
+
+  // Dedicated Separate Rider App Manifest (installs independently as SBD Rider)
+  app.get('/rider-manifest.json', (_req: Request, res: Response) => {
+    const brandName = String((db.settings as any)?.brandName || 'SUNDARBAN BD').trim() || 'SUNDARBAN BD';
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=300');
+    res.status(200).json({
+      id: '/rider',
+      name: `${brandName} Rider`,
+      short_name: 'SBD Rider',
+      description: `${brandName} ডেলিভারি রাইডার অর্ডার ম্যানেজমেন্ট অ্যাপ।`,
+      theme_color: '#065f46',
+      background_color: '#064e3b',
+      display: 'standalone',
+      orientation: 'portrait',
+      start_url: '/rider',
+      scope: '/rider',
       lang: 'bn',
       icons: [
         { src: '/pwa-192x192.png?v=20261227', sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -1688,6 +1808,7 @@ async function startServer() {
   });
 
   app.post('/api/auth/login', loginRateLimiter);
+  app.post('/api/rider/login', loginRateLimiter);
   app.post('/api/orders', orderRateLimiter);
   app.post('/api/messages', messageRateLimiter);
   app.post('/api/reviews', reviewRateLimiter);
@@ -1697,10 +1818,13 @@ async function startServer() {
   });
 
   const ADMIN_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+  const RIDER_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+  const failedRiderLoginAttempts = new Map<string, { count: number; lockedUntil: number }>();
 
-  // Helper middleware to check Admin auth (reads from in-memory db first for <1ms check!)
+  // Helper middleware to check Admin auth (explicitly rejects rider tokens!)
   const verifyAdminSessionToken = async (token?: string | null): Promise<boolean> => {
     if (!token || typeof token !== 'string' || token.length < 16 || token.length > 160) return false;
+    if (token.startsWith('sundarban-rdr-')) return false;
     const memCreated = db.adminSessions[token];
     if (memCreated) {
       if (Date.now() - memCreated <= ADMIN_SESSION_TTL_MS) {
@@ -1715,6 +1839,7 @@ async function startServer() {
         const snap = await getDoc(doc(firestoreDb, 'admin_sessions', token));
         if (snap.exists()) {
           const data = snap.data();
+          if (data?.role === 'rider') return false;
           if (!data?.expiresAt || data.expiresAt > Date.now()) {
             db.adminSessions[token] = data?.createdAt || Date.now();
             saveDatabase(db);
@@ -1736,6 +1861,124 @@ async function startServer() {
     }
     next();
   };
+
+  const verifyRiderSessionToken = async (
+    token?: string | null
+  ): Promise<{ valid: boolean; riderName?: string; role?: 'rider' | 'super_admin' }> => {
+    if (!token || typeof token !== 'string' || token.length < 16 || token.length > 160) {
+      return { valid: false };
+    }
+    if (await verifyAdminSessionToken(token)) {
+      return { valid: true, riderName: 'অ্যাডমিন', role: 'super_admin' };
+    }
+    if ((db.settings as any)?.riderEnabled === false) {
+      return { valid: false };
+    }
+    db.riderSessions = db.riderSessions || {};
+    const mem = db.riderSessions[token];
+    if (mem) {
+      if (Date.now() - mem.createdAt <= RIDER_SESSION_TTL_MS) {
+        return { valid: true, riderName: mem.name || 'রাইডার', role: 'rider' };
+      }
+      delete db.riderSessions[token];
+      saveDatabase(db);
+      return { valid: false };
+    }
+    if (firestoreDb) {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'admin_sessions', token));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data?.role === 'rider' && (!data?.expiresAt || data.expiresAt > Date.now())) {
+            const minValidTs = (db.settings as any)?.riderSessionsInvalidatedBefore || 0;
+            if ((data?.createdAt || 0) < minValidTs) {
+              return { valid: false };
+            }
+            db.riderSessions[token] = {
+              createdAt: data?.createdAt || Date.now(),
+              name: String(data?.riderName || 'রাইডার').slice(0, 80),
+            };
+            saveDatabase(db);
+            return { valid: true, riderName: db.riderSessions[token].name, role: 'rider' };
+          }
+        }
+      } catch {}
+    }
+    return { valid: false };
+  };
+
+  const checkRiderToken = async (req: Request, res: Response, next: () => void) => {
+    const token = req.headers.authorization?.replace('Bearer ', '').trim();
+    const result = await verifyRiderSessionToken(token);
+    if (!result.valid) {
+      return res.status(401).json({ error: 'অননুমোদিত প্রবেশ! অনুগ্রহ করে রাইডার প্যানেলে লগইন করুন।' });
+    }
+    (req as any).riderName = result.riderName || 'রাইডার';
+    (req as any).riderRole = result.role || 'rider';
+    next();
+  };
+
+  const stripSecretSettings = (raw: any) => {
+    const {
+      adminPassword: _hiddenAdminPw,
+      riderPassword: _hiddenRiderPw,
+      riderPasswordUpdatedAt: _hiddenRiderPwAt,
+      riderSessionsInvalidatedBefore: _hiddenInv,
+      ...publicSettings
+    } = (raw || {}) as any;
+    return publicSettings;
+  };
+
+  const sanitizeServiceUrl = (raw?: string): string => {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    if (/^https?:\/\//i.test(val) || /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(val)) {
+      return val;
+    }
+    return '';
+  };
+
+  const sanitizeServiceLink = (raw?: string): string => {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    if (/^https?:\/\//i.test(val)) return val;
+    return '';
+  };
+
+  const toRiderOrderView = (order: any) => ({
+    id: order.id,
+    customerName: String(order.customerName || ''),
+    mobileNumber: String(order.mobileNumber || ''),
+    district: String(order.district || ''),
+    upazila: String(order.upazila || ''),
+    union: String(order.union || ''),
+    village: String(order.village || ''),
+    houseRoadAddress: String(order.houseRoadAddress || ''),
+    items: Array.isArray(order.items)
+      ? order.items.map((it: any) => ({
+          productId: it.productId,
+          productNameBn: it.productNameBn,
+          productNameEn: it.productNameEn,
+          quantity: Number(it.quantity) || 1,
+          unit: it.unit,
+          price: Number(it.price) || 0,
+          selectedSize: it.selectedSize,
+          selectedColor: it.selectedColor,
+        }))
+      : [],
+    itemTotal: Number(order.itemTotal) || 0,
+    deliveryCharge: Number(order.deliveryCharge) || 0,
+    deliveryChargeType: order.deliveryChargeType,
+    discountAmount: Number(order.discountAmount) || 0,
+    grandTotal: Number(order.grandTotal) || 0,
+    notes: order.notes ? String(order.notes) : '',
+    paymentMethod: order.paymentMethod || 'Cash on Delivery',
+    paymentStatus: order.paymentStatus || 'Pending',
+    status: order.status || 'Pending',
+    createdAt: order.createdAt || '',
+    updatedAt: order.updatedAt || '',
+    statusHistory: Array.isArray(order.statusHistory) ? order.statusHistory.slice(-10) : [],
+  });
 
   // ===================== REST API ROUTES =====================
 
@@ -1773,10 +2016,10 @@ async function startServer() {
     res.json(getSyncSignatures());
   });
 
-  // Central sync endpoint for all devices (public-safe: strips adminPassword, purchase prices & lucky coupon secret code)
+  // Central sync endpoint for all devices (public-safe: strips passwords, purchase prices & lucky coupon secret code)
   app.get('/api/data', async (_req: Request, res: Response) => {
     await ensureFreshFromFirestore();
-    const { adminPassword: _hiddenPw, ...rawPublicSettings } = (db.settings || {}) as any;
+    const rawPublicSettings = stripSecretSettings(db.settings);
     const publicSettings = {
       ...rawPublicSettings,
       customDomainUrl: rawPublicSettings.customDomainUrl || 'https://tinyurl.com/Sundarbanbd',
@@ -1793,6 +2036,7 @@ async function startServer() {
       luckyCoupon: stripLuckySecretFields(db.luckyCoupon),
       offerBanners: db.offerBanners || [],
       offers: db.offers || [],
+      services: db.services || [],
       notifications: db.adminNotifications || [],
       sigs: getSyncSignatures(),
       serverTime: new Date().toISOString(),
@@ -2280,8 +2524,58 @@ async function startServer() {
     res.json(db.orders);
   });
 
+  const verifyCustomerFirebaseIdToken = async (
+    idToken?: string | null
+  ): Promise<{ uid: string; email?: string; name?: string } | null> => {
+    const token = String(idToken || '').trim();
+    if (!token || token.length < 40 || token.length > 4096) return null;
+    try {
+      const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+      const apiKey = String(cfg.apiKey || '').trim();
+      if (!apiKey) return null;
+      const resp = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: token }),
+        }
+      );
+      if (!resp.ok) return null;
+      const data: any = await resp.json();
+      const u = Array.isArray(data?.users) ? data.users[0] : null;
+      if (!u || !u.localId) return null;
+      return {
+        uid: String(u.localId),
+        email: u.email ? String(u.email) : undefined,
+        name: u.displayName ? String(u.displayName) : undefined,
+      };
+    } catch {
+      return null;
+    }
+  };
+
   app.post('/api/orders', async (req: Request, res: Response) => {
     const { luckyClaimToken: submittedLuckyToken, ...orderData } = req.body || {};
+
+    // Enforce customer login before ordering (browsing stays public!)
+    const requireLogin = (db.settings as any)?.requireCustomerLogin !== false;
+    let verifiedCustomer: { uid: string; email?: string; name?: string } | null = null;
+    if (requireLogin) {
+      const adminBearer = req.headers.authorization?.replace('Bearer ', '').trim();
+      const isAdminCaller = await verifyAdminSessionToken(adminBearer);
+      if (!isAdminCaller) {
+        const customerToken = String(req.headers['x-customer-token'] || '').trim();
+        verifiedCustomer = await verifyCustomerFirebaseIdToken(customerToken);
+        if (!verifiedCustomer) {
+          return res.status(401).json({
+            error: 'অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।',
+            requiresLogin: true,
+          });
+        }
+      }
+    }
 
     // Duplicate-order guard (by idempotencyKey OR identical mobile + total + items within 15 seconds)
     const rawKey = typeof orderData.idempotencyKey === 'string' ? orderData.idempotencyKey.trim() : '';
@@ -2763,7 +3057,7 @@ async function startServer() {
 
   // Settings (Protected Admin Update)
   app.get('/api/settings', (_req: Request, res: Response) => {
-    const { adminPassword: _hiddenPw, ...rawPublicSettings } = (db.settings || {}) as any;
+    const rawPublicSettings = stripSecretSettings(db.settings);
     res.json({
       ...rawPublicSettings,
       customDomainUrl: rawPublicSettings.customDomainUrl || 'https://tinyurl.com/Sundarbanbd',
@@ -2772,7 +3066,13 @@ async function startServer() {
 
   app.put('/api/settings', checkAdminToken, async (req: Request, res: Response) => {
     mutationEpoch += 1;
-    const { adminPassword: _ignoredPw, ...safeBody } = req.body || {};
+    const {
+      adminPassword: _ignoredAdminPw,
+      riderPassword: _ignoredRiderPw,
+      riderPasswordUpdatedAt: _ignoredRiderPwAt,
+      riderSessionsInvalidatedBefore: _ignoredInv,
+      ...safeBody
+    } = req.body || {};
 
     let remoteExisting: Record<string, any> = {};
     if (firestoreDb) {
@@ -2785,12 +3085,20 @@ async function startServer() {
     }
 
     const existingPw = (db.settings as any)?.adminPassword || remoteExisting.adminPassword;
+    const existingRiderPw = (db.settings as any)?.riderPassword || remoteExisting.riderPassword;
+    const existingRiderPwAt =
+      (db.settings as any)?.riderPasswordUpdatedAt || remoteExisting.riderPasswordUpdatedAt;
+    const existingInv =
+      (db.settings as any)?.riderSessionsInvalidatedBefore || remoteExisting.riderSessionsInvalidatedBefore;
     db.settings = {
       ...remoteExisting,
       ...db.settings,
       ...safeBody,
       updatedAt: new Date().toISOString(),
       ...(existingPw ? { adminPassword: existingPw } : {}),
+      ...(existingRiderPw ? { riderPassword: existingRiderPw } : {}),
+      ...(existingRiderPwAt ? { riderPasswordUpdatedAt: existingRiderPwAt } : {}),
+      ...(existingInv ? { riderSessionsInvalidatedBefore: existingInv } : {}),
     };
 
     if (firestoreDb) {
@@ -2805,8 +3113,7 @@ async function startServer() {
 
     saveDatabase(db);
     await bumpSyncMeta('settings_update');
-    const { adminPassword: _hiddenPw, ...publicSettings } = (db.settings || {}) as any;
-    res.json(publicSettings);
+    res.json(stripSecretSettings(db.settings));
   });
 
   // FAQ Manager for AI Shopping Assistant (Protected Admin Operations)
@@ -3381,12 +3688,475 @@ async function startServer() {
     res.json({ success: true });
   });
 
+  // ===================== DYNAMIC SERVICES CRUD (NO CODE NEEDED) =====================
+  app.get('/api/services', (_req: Request, res: Response) => {
+    res.json(db.services || []);
+  });
+
+  const persistServiceRegistry = async () => {
+    if (!firestoreDb) return;
+    const ids = (db.services || []).map((s) => String(s.id || '').trim()).filter(Boolean);
+    await setDoc(
+      doc(firestoreDb, 'settings', 'svc_registry'),
+      { ids, updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+  };
+
+  app.post('/api/services', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const s = req.body || {};
+    const title = String(s.title || '').trim().slice(0, 180);
+    if (!title) {
+      return res.status(400).json({ error: 'সার্ভিসের নাম লিখুন।' });
+    }
+    const cleanImages = Array.isArray(s.images)
+      ? s.images.map((img: any) => sanitizeServiceUrl(img)).filter(Boolean).slice(0, 6)
+      : [];
+    const now = new Date().toISOString();
+    const safeId = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+    const newService = {
+      id: safeId,
+      title,
+      description: String(s.description || '').trim().slice(0, 2000),
+      priceNote: String(s.priceNote || '').trim().slice(0, 120),
+      images: cleanImages,
+      whatsappNumber: String(s.whatsappNumber || '').trim().slice(0, 40),
+      whatsappMessage: String(s.whatsappMessage || '').trim().slice(0, 400),
+      phoneNumber: String(s.phoneNumber || '').trim().slice(0, 40),
+      facebookUrl: sanitizeServiceLink(s.facebookUrl).slice(0, 400),
+      whatsappLabel: String(s.whatsappLabel || '').trim().slice(0, 60),
+      callLabel: String(s.callLabel || '').trim().slice(0, 60),
+      facebookLabel: String(s.facebookLabel || '').trim().slice(0, 60),
+      active: s.active !== false,
+      sortOrder: Number.isFinite(Number(s.sortOrder))
+        ? Number(s.sortOrder)
+        : (db.services?.length || 0) + 1,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'settings', `svc_${safeId}`),
+          sanitizeForFirestore({ ...newService, deleted: false })
+        );
+      } catch (e) {
+        console.error('Firestore service create err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে সার্ভিস সেভ করা যায়নি।' });
+      }
+    }
+
+    db.services = [...(db.services || []).filter((x) => x.id !== safeId), newService].sort(
+      (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)
+    );
+    await persistServiceRegistry().catch(() => {});
+    saveDatabase(db);
+    await bumpSyncMeta('service_create');
+    res.status(201).json(newService);
+  });
+
+  app.put('/api/services/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    const index = (db.services || []).findIndex((x) => String(x.id).trim() === id);
+    if (index === -1) {
+      return res.status(404).json({ error: 'সার্ভিস পাওয়া যায়নি।' });
+    }
+    const prev = db.services[index];
+    const body = req.body || {};
+    const nextTitle =
+      body.title !== undefined ? String(body.title).trim().slice(0, 180) : prev.title;
+    if (!nextTitle) {
+      return res.status(400).json({ error: 'সার্ভিসের নাম খালি রাখা যাবে না।' });
+    }
+    const nextImages = Array.isArray(body.images)
+      ? body.images.map((img: any) => sanitizeServiceUrl(img)).filter(Boolean).slice(0, 6)
+      : prev.images || [];
+    const updated = {
+      ...prev,
+      title: nextTitle,
+      description:
+        body.description !== undefined
+          ? String(body.description).trim().slice(0, 2000)
+          : prev.description,
+      priceNote:
+        body.priceNote !== undefined
+          ? String(body.priceNote).trim().slice(0, 120)
+          : prev.priceNote,
+      images: nextImages,
+      whatsappNumber:
+        body.whatsappNumber !== undefined
+          ? String(body.whatsappNumber).trim().slice(0, 40)
+          : prev.whatsappNumber,
+      whatsappMessage:
+        body.whatsappMessage !== undefined
+          ? String(body.whatsappMessage).trim().slice(0, 400)
+          : prev.whatsappMessage,
+      phoneNumber:
+        body.phoneNumber !== undefined
+          ? String(body.phoneNumber).trim().slice(0, 40)
+          : prev.phoneNumber,
+      facebookUrl:
+        body.facebookUrl !== undefined
+          ? sanitizeServiceLink(body.facebookUrl).slice(0, 400)
+          : prev.facebookUrl,
+      whatsappLabel:
+        body.whatsappLabel !== undefined
+          ? String(body.whatsappLabel).trim().slice(0, 60)
+          : prev.whatsappLabel,
+      callLabel:
+        body.callLabel !== undefined
+          ? String(body.callLabel).trim().slice(0, 60)
+          : prev.callLabel,
+      facebookLabel:
+        body.facebookLabel !== undefined
+          ? String(body.facebookLabel).trim().slice(0, 60)
+          : prev.facebookLabel,
+      active: typeof body.active === 'boolean' ? body.active : prev.active !== false,
+      sortOrder: Number.isFinite(Number(body.sortOrder)) ? Number(body.sortOrder) : prev.sortOrder,
+      id,
+      updatedAt: new Date().toISOString(),
+    };
+
+    if (firestoreDb) {
+      try {
+        await setDoc(
+          doc(firestoreDb, 'settings', `svc_${id}`),
+          sanitizeForFirestore({ ...updated, deleted: false })
+        );
+      } catch (e) {
+        console.error('Firestore service update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে সার্ভিস আপডেট করা যায়নি।' });
+      }
+    }
+
+    db.services[index] = updated;
+    db.services.sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+    await persistServiceRegistry().catch(() => {});
+    saveDatabase(db);
+    await bumpSyncMeta('service_update');
+    res.json(updated);
+  });
+
+  app.delete('/api/services/:id', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const id = decodeURIComponent(req.params.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!id) return res.status(400).json({ error: 'Service ID required' });
+    db.services = (db.services || []).filter((x) => String(x.id).trim() !== id);
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'settings', `svc_${id}`), {
+          id,
+          deleted: true,
+          images: [],
+          updatedAt: new Date().toISOString(),
+        });
+        await persistServiceRegistry();
+      } catch (e) {
+        console.error('Firestore service delete err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজ থেকে সার্ভিস মুছে ফেলা যায়নি।' });
+      }
+    }
+    saveDatabase(db);
+    await bumpSyncMeta('service_delete');
+    res.json({ success: true, services: db.services });
+  });
+
+  // ===================== RIDER DELIVERY PANEL ROUTES (ISOLATED ROLE) =====================
+  const getActiveRiderPassword = (): string => {
+    const envPw = (process.env.RIDER_PASSWORD || '').trim();
+    const stored = String((db.settings as any)?.riderPassword || '').trim();
+    if (stored) return stored;
+    if (envPw) return envPw;
+    return 'rider2026';
+  };
+
+  app.post('/api/rider/login', async (req: Request, res: Response) => {
+    if ((db.settings as any)?.riderEnabled === false) {
+      return res.status(403).json({
+        success: false,
+        error: 'রাইডার প্যানেল বর্তমানে অ্যাডমিন কর্তৃক বন্ধ রাখা হয়েছে।',
+      });
+    }
+    const { password, riderName } = req.body || {};
+    const rawPassword = typeof password === 'string' ? password.trim() : '';
+    const cleanName = String(riderName || 'রাইডার').trim().slice(0, 60) || 'রাইডার';
+    const clientIp = getClientIp(req);
+    const now = Date.now();
+
+    const attempt = failedRiderLoginAttempts.get(clientIp);
+    if (attempt && attempt.lockedUntil > now) {
+      const remainingSec = Math.ceil((attempt.lockedUntil - now) / 1000);
+      return res.status(429).json({
+        success: false,
+        error: `অনেকবার ভুল পাসওয়ার্ড দেওয়ায় ${remainingSec} সেকেন্ডের জন্য লগইন লক করা হয়েছে।`,
+        isLocked: true,
+        remainingSec,
+      });
+    }
+
+    const storedRiderPw = getActiveRiderPassword();
+    const check = verifyAdminPassword(rawPassword, storedRiderPw);
+    if (check.ok && check.needsUpgrade && !(db.settings as any)?.riderPassword) {
+      const hashed = hashAdminPassword(rawPassword);
+      (db.settings as any).riderPassword = hashed;
+      saveDatabase(db);
+      if (firestoreDb) {
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { riderPassword: hashed }, { merge: true }).catch(() => {});
+      }
+    } else if (check.ok && check.needsUpgrade) {
+      const hashed = hashAdminPassword(rawPassword);
+      (db.settings as any).riderPassword = hashed;
+      saveDatabase(db);
+      if (firestoreDb) {
+        await setDoc(doc(firestoreDb, 'settings', 'general'), { riderPassword: hashed }, { merge: true }).catch(() => {});
+      }
+    }
+
+    if (!check.ok) {
+      const newCount = (attempt?.count || 0) + 1;
+      const lockedUntil = newCount >= 5 ? now + 5 * 60 * 1000 : 0;
+      failedRiderLoginAttempts.set(clientIp, { count: newCount, lockedUntil });
+      return res.status(401).json({
+        success: false,
+        error:
+          newCount >= 5
+            ? 'পরপর ৫ বার ভুল পাসওয়ার্ড প্রবেশ করায় ৫ মিনিটের জন্য লগইন লক করা হয়েছে।'
+            : `ভুল রাইডার পাসওয়ার্ড! (বাকি সুযোগ: ${5 - newCount} বার)`,
+        remainingAttempts: Math.max(0, 5 - newCount),
+      });
+    }
+
+    failedRiderLoginAttempts.delete(clientIp);
+    const token = `sundarban-rdr-${crypto.randomBytes(32).toString('hex')}`;
+    db.riderSessions = db.riderSessions || {};
+    db.riderSessions[token] = { createdAt: now, name: cleanName };
+    saveDatabase(db);
+    if (firestoreDb) {
+      await setDoc(doc(firestoreDb, 'admin_sessions', token), {
+        token,
+        role: 'rider',
+        riderName: cleanName,
+        createdAt: now,
+        expiresAt: now + RIDER_SESSION_TTL_MS,
+      }).catch(() => {});
+    }
+    return res.json({
+      success: true,
+      token,
+      riderName: cleanName,
+      brandName: (db.settings as any)?.brandName || 'SUNDARBAN BD',
+    });
+  });
+
+  app.post('/api/rider/verify', async (req: Request, res: Response) => {
+    const token = String(req.body?.token || '').trim();
+    const resCheck = await verifyRiderSessionToken(token);
+    return res.json({
+      valid: resCheck.valid,
+      riderName: resCheck.riderName || '',
+      role: resCheck.role || 'rider',
+    });
+  });
+
+  app.post('/api/rider/logout', async (req: Request, res: Response) => {
+    const token = req.headers.authorization?.replace('Bearer ', '').trim() || String(req.body?.token || '').trim();
+    if (token && db.riderSessions?.[token]) {
+      delete db.riderSessions[token];
+      saveDatabase(db);
+    }
+    if (token && token.startsWith('sundarban-rdr-') && firestoreDb) {
+      await deleteDoc(doc(firestoreDb, 'admin_sessions', token)).catch(() => {});
+    }
+    res.json({ success: true });
+  });
+
+  app.post('/api/rider/change-password', checkRiderToken, async (req: Request, res: Response) => {
+    const { currentPassword, newPassword } = req.body || {};
+    const cur = typeof currentPassword === 'string' ? currentPassword.trim() : '';
+    const nextPw = typeof newPassword === 'string' ? newPassword.trim() : '';
+    if (nextPw.length < 4 || nextPw.length > 128) {
+      return res.status(400).json({ error: 'নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+    }
+    const storedRiderPw = getActiveRiderPassword();
+    if (!verifyAdminPassword(cur, storedRiderPw).ok) {
+      return res.status(401).json({ error: 'বর্তমান পাসওয়ার্ডটি সঠিক নয়।' });
+    }
+    const nowIso = new Date().toISOString();
+    const hashed = hashAdminPassword(nextPw);
+    (db.settings as any).riderPassword = hashed;
+    (db.settings as any).riderPasswordUpdatedAt = nowIso;
+    saveDatabase(db);
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        { riderPassword: hashed, riderPasswordUpdatedAt: nowIso },
+        { merge: true }
+      ).catch(() => {});
+    }
+    return res.json({ success: true, message: 'রাইডার পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে!' });
+  });
+
+  app.get('/api/rider/orders', checkRiderToken, async (_req: Request, res: Response) => {
+    const sorted = [...(db.orders || [])]
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+      .slice(0, 150)
+      .map(toRiderOrderView);
+    res.json({ orders: sorted, serverTime: new Date().toISOString() });
+  });
+
+  app.put('/api/rider/orders/:id/status', checkRiderToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const rawId = decodeURIComponent(req.params.id || '').trim();
+    const normalizedId = rawId.replace(/^#/, '');
+    const orderIndex = (db.orders || []).findIndex(
+      (o) => String(o.id || '').trim() === rawId || String(o.id || '').trim().replace(/^#/, '') === normalizedId
+    );
+    if (orderIndex === -1) {
+      return res.status(404).json({ error: 'অর্ডারটি পাওয়া যায়নি।' });
+    }
+
+    const { status, note, codCollected } = req.body || {};
+    const ALLOWED_RIDER_STATUSES = new Set(['Out for Delivery', 'Delivered', 'Cancelled']);
+    if (!ALLOWED_RIDER_STATUSES.has(String(status))) {
+      return res.status(400).json({ error: 'রাইডার কেবল পথে আছে, সম্পন্ন বা বাতিল স্ট্যাটাস দিতে পারবে।' });
+    }
+
+    const riderName = String((req as any).riderName || 'রাইডার');
+    const order = db.orders[orderIndex];
+    const nowIso = new Date().toISOString();
+    const cleanNote = String(note || '').trim().slice(0, 300);
+    const historyNote = cleanNote
+      ? `রাইডার (${riderName}): ${cleanNote}`
+      : `রাইডার (${riderName}) স্ট্যাটাস আপডেট করেছেন`;
+
+    const updatedPaymentStatus =
+      status === 'Delivered' && order.paymentMethod === 'Cash on Delivery' && codCollected !== false
+        ? 'Paid'
+        : order.paymentStatus;
+
+    const updatedOrder = {
+      ...order,
+      status,
+      paymentStatus: updatedPaymentStatus,
+      updatedAt: nowIso,
+      statusHistory: [
+        ...(Array.isArray(order.statusHistory) ? order.statusHistory : []),
+        { status, timestamp: nowIso, note: historyNote },
+      ],
+    };
+
+    db.orders[orderIndex] = updatedOrder;
+
+    // Notify Admin Panel in real time
+    const statusLabelBn =
+      status === 'Delivered'
+        ? 'ডেলিভারি সম্পন্ন ✅'
+        : status === 'Out for Delivery'
+        ? 'ডেলিভারির পথে 🛵'
+        : 'বাতিল / পাওয়া যায়নি ❌';
+    const notif = {
+      id: `notif-rdr-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      type: 'order' as const,
+      title: `রাইডার আপডেট: ${order.id} — ${statusLabelBn}`,
+      message: `${riderName} • ${order.customerName} (৳${order.grandTotal})${cleanNote ? ` • ${cleanNote}` : ''}`,
+      orderId: order.id,
+      read: false,
+      createdAt: nowIso,
+    };
+    db.adminNotifications = [notif, ...(db.adminNotifications || [])].slice(0, 150);
+
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'orders', order.id), sanitizeForFirestore(updatedOrder), { merge: true });
+        await setDoc(doc(firestoreDb, 'admin_notifications', notif.id), sanitizeForFirestore(notif)).catch(() => {});
+      } catch (e) {
+        console.error('Firestore rider order update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে অর্ডার আপডেট করা যায়নি।' });
+      }
+    }
+
+    saveDatabase(db);
+    await bumpSyncMeta('rider_order_status');
+    res.json({ success: true, order: toRiderOrderView(updatedOrder) });
+  });
+
+  app.get('/api/admin/rider-settings', checkAdminToken, (req: Request, res: Response) => {
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    const now = Date.now();
+    const activeSessionsCount = Object.values(db.riderSessions || {}).filter(
+      (s) => s && typeof s.createdAt === 'number' && now - s.createdAt <= RIDER_SESSION_TTL_MS
+    ).length;
+    res.json({
+      enabled: (db.settings as any)?.riderEnabled !== false,
+      hasCustomPassword: Boolean((db.settings as any)?.riderPassword),
+      updatedAt: (db.settings as any)?.riderPasswordUpdatedAt || '',
+      riderUrl: `${baseUrl}/rider`,
+      activeSessionsCount,
+    });
+  });
+
+  app.put('/api/admin/rider-settings', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { enabled, newPassword } = req.body || {};
+    const updates: Record<string, any> = {};
+    const nowMs = Date.now();
+    const nowIso = new Date().toISOString();
+
+    if (typeof enabled === 'boolean') {
+      (db.settings as any).riderEnabled = enabled;
+      updates.riderEnabled = enabled;
+    }
+
+    if (typeof newPassword === 'string' && newPassword.trim().length > 0) {
+      const cleanPw = newPassword.trim();
+      if (cleanPw.length < 4 || cleanPw.length > 128) {
+        return res.status(400).json({ error: 'রাইডার পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।' });
+      }
+      const hashed = hashAdminPassword(cleanPw);
+      (db.settings as any).riderPassword = hashed;
+      (db.settings as any).riderPasswordUpdatedAt = nowIso;
+      (db.settings as any).riderSessionsInvalidatedBefore = nowMs;
+      updates.riderPassword = hashed;
+      updates.riderPasswordUpdatedAt = nowIso;
+      updates.riderSessionsInvalidatedBefore = nowMs;
+      // Clear active local rider sessions on password reset
+      db.riderSessions = {};
+    }
+
+    (db.settings as any).updatedAt = nowIso;
+    updates.updatedAt = nowIso;
+
+    if (firestoreDb) {
+      try {
+        await setDoc(doc(firestoreDb, 'settings', 'general'), sanitizeForFirestore(updates), { merge: true });
+      } catch (e) {
+        console.error('Firestore rider settings update err:', e);
+        return res.status(500).json({ error: 'ক্লাউড ডাটাবেজে রাইডার সেটিংস সেভ করা যায়নি।' });
+      }
+    }
+
+    saveDatabase(db);
+    await bumpSyncMeta('rider_settings_update');
+    const baseUrl = getCanonicalSeoBaseUrl(req);
+    res.json({
+      success: true,
+      enabled: (db.settings as any)?.riderEnabled !== false,
+      hasCustomPassword: Boolean((db.settings as any)?.riderPassword),
+      updatedAt: (db.settings as any)?.riderPasswordUpdatedAt || '',
+      riderUrl: `${baseUrl}/rider`,
+      activeSessionsCount: Object.keys(db.riderSessions || {}).length,
+    });
+  });
+
   // Backup & Restore (Admin-Only Protected)
   app.get('/api/backup/export', checkAdminToken, async (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader('Content-Disposition', `attachment; filename=sundarban-bd-backup-${Date.now()}.json`);
-    const { adminSessions: _s, ...rest } = db;
-    const { adminPassword: _pw, ...safeSettings } = (rest.settings || {}) as any;
+    const { adminSessions: _s, riderSessions: _rs, ...rest } = db;
+    const safeSettings = stripSecretSettings(rest.settings);
     return res.send(JSON.stringify({ ...rest, settings: safeSettings }, null, 2));
   });
 
@@ -3405,22 +4175,21 @@ async function startServer() {
       settings: importedData.settings
         ? {
             ...db.settings,
-            ...(() => {
-              const { adminPassword: _ignoredPw, ...safeImportedSettings } = importedData.settings;
-              return safeImportedSettings;
-            })(),
+            ...stripSecretSettings(importedData.settings),
           }
         : db.settings,
       sellers: Array.isArray(importedData.sellers) ? importedData.sellers : db.sellers,
       reviews: Array.isArray(importedData.reviews) ? importedData.reviews : (db.reviews || initialReviews),
       loginHistory: Array.isArray(importedData.loginHistory) ? importedData.loginHistory : (db.loginHistory || []),
       adminSessions: db.adminSessions,
+      riderSessions: db.riderSessions,
       orderSequence: typeof importedData.orderSequence === 'number' ? importedData.orderSequence : db.orderSequence,
       productCosts: importedData.productCosts && typeof importedData.productCosts === 'object' ? importedData.productCosts : db.productCosts,
       orderCosts: importedData.orderCosts && typeof importedData.orderCosts === 'object' ? importedData.orderCosts : db.orderCosts,
       luckyCoupon: importedData.luckyCoupon !== undefined ? importedData.luckyCoupon : db.luckyCoupon,
       offerBanners: Array.isArray(importedData.offerBanners) ? importedData.offerBanners : db.offerBanners,
       offers: Array.isArray(importedData.offers) ? importedData.offers : db.offers,
+      services: Array.isArray(importedData.services) ? importedData.services : db.services,
       adminNotifications: Array.isArray(importedData.adminNotifications) ? importedData.adminNotifications : db.adminNotifications,
     };
     saveDatabase(db);
@@ -3552,6 +4321,112 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
     '.apk': 'application/vnd.android.package-archive',
   };
   const MAX_SHORTCUT_BYTES = 15 * 1024 * 1024; // 15 MB
+  // 600,000 base64 chars (~450 KB binary) per Firestore doc: safely below 920,000 rule cap and 1 MiB doc limit
+  const SHORTCUT_CHUNK_CHARS = 600000;
+  const MAX_SHORTCUT_CHUNKS = Math.ceil((MAX_SHORTCUT_BYTES * 4) / 3 / SHORTCUT_CHUNK_CHARS) + 4;
+
+  let shortcutRestoreInFlight: { key: string; promise: Promise<Buffer | null> } | null = null;
+
+  const deleteShortcutFirestoreDocs = async (chunkCount: number, startIndex = 0) => {
+    if (!firestoreDb) return;
+    const ids: string[] = [];
+    if (startIndex === 0) ids.push('active');
+    const safeCount = Math.min(Math.max(0, Number(chunkCount) || 0), MAX_SHORTCUT_CHUNKS);
+    for (let i = Math.max(0, startIndex); i < safeCount; i++) {
+      ids.push(`chunk_${i}`);
+    }
+    for (let i = 0; i < ids.length; i += 5) {
+      const batch = ids.slice(i, i + 5);
+      await Promise.all(
+        batch.map((id) => deleteDoc(doc(firestoreDb, 'shortcut_files', id)).catch(() => {}))
+      );
+    }
+  };
+
+  const writeChunkWithRetry = async (docId: string, payload: Record<string, any>) => {
+    if (!firestoreDb) return;
+    try {
+      await setDoc(doc(firestoreDb, 'shortcut_files', docId), payload);
+    } catch (firstErr) {
+      await new Promise((r) => setTimeout(r, 350));
+      await setDoc(doc(firestoreDb, 'shortcut_files', docId), payload).catch(() => {
+        throw firstErr;
+      });
+    }
+  };
+
+  const restoreShortcutChunksFromFirestore = async (
+    shortcut: Record<string, any>
+  ): Promise<Buffer | null> => {
+    if (!firestoreDb) return null;
+    const chunkCount = Number(shortcut.chunkCount) || 0;
+    if (chunkCount <= 0 || chunkCount > MAX_SHORTCUT_CHUNKS) return null;
+
+    const key = `${String(shortcut.storedFileName || '')}:${String(shortcut.updatedAt || '')}:${chunkCount}`;
+    if (shortcutRestoreInFlight && shortcutRestoreInFlight.key === key) {
+      return shortcutRestoreInFlight.promise;
+    }
+
+    const promise = (async (): Promise<Buffer | null> => {
+      try {
+        const parts = new Array<string>(chunkCount);
+        for (let i = 0; i < chunkCount; i += 6) {
+          const end = Math.min(i + 6, chunkCount);
+          const snaps = await Promise.all(
+            Array.from({ length: end - i }, (_, offset) =>
+              getDoc(doc(firestoreDb, 'shortcut_files', `chunk_${i + offset}`))
+            )
+          );
+          for (let offset = 0; offset < snaps.length; offset++) {
+            const snap = snaps[offset];
+            if (!snap.exists()) {
+              console.warn(`Shortcut chunk missing: chunk_${i + offset}`);
+              return null;
+            }
+            const data = snap.data() || {};
+            if (typeof data.dataBase64 !== 'string' || data.dataBase64.length === 0) {
+              console.warn(`Shortcut chunk empty: chunk_${i + offset}`);
+              return null;
+            }
+            parts[i + offset] = data.dataBase64;
+          }
+        }
+
+        const buf = Buffer.from(parts.join(''), 'base64');
+        const expectedSize = Number(shortcut.fileSize) || 0;
+        if (!buf.length) return null;
+        if (expectedSize > 0 && buf.length !== expectedSize) {
+          console.warn(
+            `Shortcut restored size mismatch: expected ${expectedSize}, got ${buf.length}`
+          );
+          return null;
+        }
+
+        // Cache reassembled file atomically back to local disk so subsequent downloads need 0 Firestore reads
+        if (shortcut.storedFileName) {
+          const cachePath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
+          const tmpPath = `${cachePath}.tmp-${Date.now()}`;
+          try {
+            await fs.promises.writeFile(tmpPath, buf);
+            await fs.promises.rename(tmpPath, cachePath);
+          } catch {
+            fs.promises.unlink(tmpPath).catch(() => {});
+          }
+        }
+        return buf;
+      } catch (err) {
+        console.warn('Shortcut chunk restore error:', err);
+        return null;
+      } finally {
+        if (shortcutRestoreInFlight?.key === key) {
+          shortcutRestoreInFlight = null;
+        }
+      }
+    })();
+
+    shortcutRestoreInFlight = { key, promise };
+    return promise;
+  };
 
   const sanitizeShortcutFileName = (rawName: string): { displayFileName: string; ext: string; asciiName: string } => {
     const base = path.basename(String(rawName || 'file').replace(/[\\/\0]/g, '_')).trim();
@@ -3595,7 +4470,9 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
         return res.status(400).json({ error: 'সর্বোচ্চ ১৫ মেগাবাইট (15MB) পর্যন্ত ফাইল আপলোড করা যাবে।' });
       }
 
-      const prevStoredName = String((db.settings as any)?.shortcutDownload?.storedFileName || '').trim();
+      const prevShortcut = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+      const prevStoredName = String(prevShortcut.storedFileName || '').trim();
+      const prevChunkCount = Number(prevShortcut.chunkCount) || 0;
       const storedFileName = `shortcut-${Date.now()}-${asciiName}`;
       const targetPath = path.join(DOWNLOADS_DIR, storedFileName);
       await fs.promises.writeFile(targetPath, fileBuffer);
@@ -3611,24 +4488,54 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
           ? externalStorageUrl.trim()
           : '';
 
+      let savedChunkCount = 0;
+      let backupWarning = '';
       if (firestoreDb) {
-        if (fileBuffer.length <= 640 * 1024) {
-          await setDoc(
-            doc(firestoreDb, 'shortcut_files', 'active'),
-            sanitizeForFirestore({
-              fileName: displayFileName,
-              mimeType: safeMime,
-              fileSize: fileBuffer.length,
-              dataBase64: cleanBase64,
-              updatedAt: now,
-            })
-          ).catch((e) => console.warn('Shortcut file compact firestore save note:', e));
-        } else {
+        const chunks: string[] = [];
+        for (let offset = 0; offset < cleanBase64.length; offset += SHORTCUT_CHUNK_CHARS) {
+          chunks.push(cleanBase64.slice(offset, offset + SHORTCUT_CHUNK_CHARS));
+        }
+
+        try {
+          for (let i = 0; i < chunks.length; i += 4) {
+            const batch = chunks.slice(i, i + 4);
+            await Promise.all(
+              batch.map((chunkData, offset) =>
+                writeChunkWithRetry(
+                  `chunk_${i + offset}`,
+                  sanitizeForFirestore({
+                    fileName: displayFileName,
+                    mimeType: safeMime,
+                    fileSize: fileBuffer.length,
+                    dataBase64: chunkData,
+                    chunkIndex: i + offset,
+                    totalChunks: chunks.length,
+                    updatedAt: now,
+                  })
+                )
+              )
+            );
+          }
+          savedChunkCount = chunks.length;
+
+          // Remove legacy single-doc backup and any excess chunks from a previously larger file
           await deleteDoc(doc(firestoreDb, 'shortcut_files', 'active')).catch(() => {});
+          if (prevChunkCount > savedChunkCount) {
+            await deleteShortcutFirestoreDocs(prevChunkCount, savedChunkCount);
+          }
+        } catch (chunkErr) {
+          console.warn('Shortcut chunked firestore backup warning:', chunkErr);
+          savedChunkCount = 0;
+          backupWarning =
+            'ফাইলটি সার্ভারে সেভ হয়েছে, কিন্তু স্থায়ী ক্লাউড ব্যাকআপ তৈরি করা যায়নি। সার্ভার রিস্টার্টের আগে আবার আপলোড করে নিন।';
+          if (chunks.length > 0) {
+            await deleteShortcutFirestoreDocs(Math.max(chunks.length, prevChunkCount), 0).catch(() => {});
+          }
         }
       }
 
-      const prevShortcut = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+      shortcutRestoreInFlight = null;
+
       const nextShortcut = {
         enabled: enabled !== false,
         buttonLabel: String(buttonLabel || prevShortcut.buttonLabel || 'ডাউনলোড করুন').trim() || 'ডাউনলোড করুন',
@@ -3638,6 +4545,7 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
         storageType: validExternal ? ('storage' as const) : ('server' as const),
         downloadUrl: validExternal || '/api/shortcut-download/file',
         storedFileName,
+        chunkCount: savedChunkCount,
         updatedAt: now,
         downloadCount: Number(prevShortcut.downloadCount) || 0,
       };
@@ -3654,7 +4562,12 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
       }
       saveDatabase(db);
       await bumpSyncMeta('shortcut_download_upload');
-      res.json({ success: true, shortcutDownload: nextShortcut });
+      res.json({
+        success: true,
+        shortcutDownload: nextShortcut,
+        cloudBackedUp: savedChunkCount > 0 || Boolean(validExternal),
+        ...(backupWarning ? { warning: backupWarning } : {}),
+      });
     } catch (err) {
       console.error('Shortcut download upload err:', err);
       res.status(500).json({ error: 'ফাইল আপলোড করতে সার্ভার সমস্যা হয়েছে।' });
@@ -3673,6 +4586,7 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
     let nextMime = String(prev.mimeType || 'application/octet-stream');
     let nextSize = Number(prev.fileSize || 0);
     let nextStoredFile = String(prev.storedFileName || '');
+    let nextChunkCount = Number(prev.chunkCount) || 0;
 
     if (typeof externalUrl === 'string' && externalUrl.trim()) {
       const cleanedUrl = externalUrl.trim();
@@ -3681,8 +4595,17 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
       }
       nextDownloadUrl = cleanedUrl;
       if (cleanedUrl !== '/api/shortcut-download/file') {
+        if (prev.storedFileName) {
+          const oldPath = path.join(DOWNLOADS_DIR, path.basename(prev.storedFileName));
+          fs.promises.unlink(oldPath).catch(() => {});
+        }
+        if (firestoreDb && nextChunkCount > 0) {
+          await deleteShortcutFirestoreDocs(nextChunkCount, 0).catch(() => {});
+        }
+        shortcutRestoreInFlight = null;
         nextStorageType = 'url';
         nextStoredFile = '';
+        nextChunkCount = 0;
         if (!nextFileName) {
           try {
             const urlPath = new URL(cleanedUrl).pathname;
@@ -3706,6 +4629,7 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
       storageType: nextStorageType,
       downloadUrl: nextDownloadUrl,
       storedFileName: nextStoredFile,
+      chunkCount: nextChunkCount,
       updatedAt: now,
       downloadCount: Number(prev.downloadCount) || 0,
     };
@@ -3727,13 +4651,15 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
   app.delete('/api/admin/shortcut-download', checkAdminToken, async (_req: Request, res: Response) => {
     mutationEpoch += 1;
     const prev = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+    const prevChunkCount = Number(prev.chunkCount) || 0;
     if (prev.storedFileName) {
       const target = path.join(DOWNLOADS_DIR, path.basename(prev.storedFileName));
       fs.promises.unlink(target).catch(() => {});
     }
     if (firestoreDb) {
-      await deleteDoc(doc(firestoreDb, 'shortcut_files', 'active')).catch(() => {});
+      await deleteShortcutFirestoreDocs(prevChunkCount, 0).catch(() => {});
     }
+    shortcutRestoreInFlight = null;
     const now = new Date().toISOString();
     const cleared = {
       enabled: false,
@@ -3744,6 +4670,7 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
       storageType: 'server' as const,
       downloadUrl: '',
       storedFileName: '',
+      chunkCount: 0,
       updatedAt: now,
       downloadCount: 0,
     };
@@ -3853,14 +4780,17 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
 
   app.get('/api/shortcut-download/file', async (_req: Request, res: Response) => {
     const shortcut = ((db.settings as any)?.shortcutDownload || {}) as Record<string, any>;
+    const chunkCount = Number(shortcut.chunkCount) || 0;
     const hasCustomFile = Boolean(
-      shortcut.storedFileName || (shortcut.downloadUrl && shortcut.downloadUrl !== '/api/shortcut-download/file')
+      shortcut.storedFileName ||
+        chunkCount > 0 ||
+        (shortcut.downloadUrl && shortcut.downloadUrl !== '/api/shortcut-download/file')
     );
 
     const { displayFileName, ext, asciiName } = sanitizeShortcutFileName(
       shortcut.fileName || shortcut.storedFileName || 'SUNDARBAN-BD-Catalog.pdf'
     );
-    const safeMime = SHORTCUT_ALLOWED_EXTENSIONS[ext] || shortcut.mimeType || 'application/pdf';
+    const safeMime = SHORTCUT_ALLOWED_EXTENSIONS[ext] || shortcut.mimeType || 'application/octet-stream';
 
     const sendAttachmentHeaders = (byteLength?: number, overrideName?: string, overrideMime?: string) => {
       const outName = overrideName || displayFileName;
@@ -3890,28 +4820,45 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
     };
 
     if (hasCustomFile) {
+      const expectedSize = Number(shortcut.fileSize) || 0;
+
       // 1. Fast local disk check
       if (shortcut.storedFileName) {
         const localPath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
         if (fs.existsSync(localPath)) {
           try {
             const stat = fs.statSync(localPath);
-            bumpCount();
-            sendAttachmentHeaders(stat.size);
-            return fs.createReadStream(localPath).pipe(res);
+            if (stat.size > 0 && (expectedSize <= 0 || stat.size === expectedSize)) {
+              bumpCount();
+              sendAttachmentHeaders(stat.size);
+              return fs.createReadStream(localPath).pipe(res);
+            }
           } catch {}
         }
       }
 
-      // 2. Restore from Firestore compact backup if running on a fresh instance
-      if (firestoreDb) {
+      // 2. Restore chunked backup from Firestore (supports files up to 15 MB across server restarts)
+      if (firestoreDb && chunkCount > 0) {
+        const restored = await restoreShortcutChunksFromFirestore(shortcut);
+        if (restored && restored.length > 0) {
+          bumpCount();
+          sendAttachmentHeaders(restored.length);
+          return res.status(200).send(restored);
+        }
+      }
+
+      // 3. Legacy single-doc Firestore backup fallback (only when file matches configured name)
+      if (firestoreDb && chunkCount === 0) {
         try {
           const snap = await getDoc(doc(firestoreDb, 'shortcut_files', 'active'));
           if (snap.exists()) {
             const data = snap.data() || {};
-            if (typeof data.dataBase64 === 'string' && data.dataBase64.length > 0) {
+            const legacyMatches =
+              !shortcut.fileName ||
+              String(data.fileName || '').trim().toLowerCase() === displayFileName.trim().toLowerCase();
+            if (legacyMatches && typeof data.dataBase64 === 'string' && data.dataBase64.length > 0) {
               const buf = Buffer.from(data.dataBase64, 'base64');
-              if (buf.length > 0) {
+              if (buf.length > 0 && (expectedSize <= 0 || buf.length === expectedSize)) {
                 if (shortcut.storedFileName) {
                   const cachePath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
                   fs.promises.writeFile(cachePath, buf).catch(() => {});
@@ -3925,22 +4872,36 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
         } catch {}
       }
 
-      // 3. Proxy remote Storage/external URL cleanly as same-origin attachment so <a download> never fails CORS
+      // 4. Proxy remote Storage/external URL cleanly as same-origin attachment so <a download> never fails CORS
       if (shortcut.downloadUrl && /^https?:\/\//i.test(shortcut.downloadUrl)) {
         try {
           const upstream = await fetch(shortcut.downloadUrl);
           if (upstream.ok) {
             const arrBuf = await upstream.arrayBuffer();
             const buf = Buffer.from(arrBuf);
-            bumpCount();
-            sendAttachmentHeaders(buf.length);
-            return res.status(200).send(buf);
+            if (buf.length > 0) {
+              if (shortcut.storedFileName && (expectedSize <= 0 || buf.length === expectedSize)) {
+                const cachePath = path.join(DOWNLOADS_DIR, path.basename(shortcut.storedFileName));
+                fs.promises.writeFile(cachePath, buf).catch(() => {});
+              }
+              bumpCount();
+              sendAttachmentHeaders(buf.length);
+              return res.status(200).send(buf);
+            }
           }
         } catch {}
       }
+
+      // Never silently substitute SUNDARBAN-BD-Catalog.pdf when a custom file (e.g. APK) is configured!
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      return res.status(503).json({
+        error:
+          'ডাউনলোড ফাইলটি সাময়িকভাবে পাওয়া যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন অথবা অ্যাডমিন প্যানেল থেকে ফাইলটি পুনরায় আপলোড করুন।',
+        fileName: displayFileName,
+      });
     }
 
-    // 4. Built-in instant direct download fallback: live Store Catalog PDF (works out-of-the-box on 1 tap!)
+    // 5. Built-in instant direct download fallback ONLY when no custom file is configured
     const pdfBuf = buildDefaultCatalogPdfBuffer();
     bumpCount();
     sendAttachmentHeaders(pdfBuf.length, 'SUNDARBAN-BD-Catalog.pdf', 'application/pdf');
@@ -3964,7 +4925,13 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
         (req.path === '/' ||
           req.path === '/index.html' ||
           req.path === '/admin' ||
-          (req.path.startsWith('/admin/') && !path.extname(req.path))) &&
+          (req.path.startsWith('/admin/') && !path.extname(req.path)) ||
+          req.path === '/rider' ||
+          (req.path.startsWith('/rider/') && !path.extname(req.path)) ||
+          req.path === '/greeting' ||
+          (req.path.startsWith('/greeting/') && !path.extname(req.path)) ||
+          req.path === '/wish' ||
+          (req.path.startsWith('/wish/') && !path.extname(req.path))) &&
         accept.includes('text/html');
       if (!isDocumentRoot) return next();
       try {

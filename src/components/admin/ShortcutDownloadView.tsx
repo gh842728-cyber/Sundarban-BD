@@ -110,7 +110,11 @@ export const ShortcutDownloadView: React.FC<ShortcutDownloadViewProps> = ({ onNo
 
       setEnabled(true);
       await refreshData();
-      onNotify(`✓ "${payload.shortcutDownload?.fileName || file.name}" সফলভাবে আপলোড ও লাইভ হয়েছে!`);
+      if (payload?.warning) {
+        onNotify(`⚠️ ${payload.warning}`, 'error');
+      } else {
+        onNotify(`✓ "${payload.shortcutDownload?.fileName || file.name}" সফলভাবে আপলোড ও স্থায়ীভাবে সেভ হয়েছে!`);
+      }
     } catch (err) {
       onNotify('ত্রুটি: ' + ((err as Error)?.message || 'ফাইল আপলোড করা যায়নি'), 'error');
     } finally {

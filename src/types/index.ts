@@ -199,6 +199,111 @@ export interface WebsiteSettings {
   customDomainUrl?: string;
   seoSettings?: SeoSettings;
   shortcutDownload?: ShortcutDownloadConfig;
+  servicesSection?: ServicesSectionConfig;
+  riderEnabled?: boolean;
+  requireCustomerLogin?: boolean;
+  festivalGreeting?: FestivalGreetingConfig;
+}
+
+export type FestivalOccasion =
+  | 'eid'
+  | 'ramadan'
+  | 'boishakh'
+  | 'victory'
+  | 'independence'
+  | 'language'
+  | 'jumma'
+  | 'shab_e_barat'
+  | 'thanks'
+  | 'custom';
+
+export type FestivalTheme = 'emerald' | 'gold' | 'rose' | 'crimson' | 'indigo' | 'teal';
+
+export type FestivalStickerKey =
+  | 'crescent_star'
+  | 'lantern'
+  | 'gift_box'
+  | 'boishakh_sun'
+  | 'flag_bd'
+  | 'flower_garland'
+  | 'mosque'
+  | 'sparkle_heart';
+
+export interface FestivalGreetingConfig {
+  enabled: boolean;
+  occasion: FestivalOccasion;
+  buttonLabel: string;
+  title: string;
+  message: string;
+  senderName: string;
+  stickers: FestivalStickerKey[];
+  customImageUrl?: string;
+  theme: FestivalTheme;
+  autoOpenOnce: boolean;
+  showConfetti: boolean;
+  greetingId?: string;
+  updatedAt?: string;
+}
+
+export interface ServicesSectionConfig {
+  enabled: boolean;
+  sectionTitle: string;
+  sectionSubtitle: string;
+}
+
+export interface ServiceItem {
+  id: string;
+  title: string;
+  description: string;
+  priceNote?: string;
+  images: string[];
+  whatsappNumber?: string;
+  whatsappMessage?: string;
+  phoneNumber?: string;
+  facebookUrl?: string;
+  whatsappLabel?: string;
+  callLabel?: string;
+  facebookLabel?: string;
+  active: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RiderOrder {
+  id: string;
+  customerName: string;
+  mobileNumber: string;
+  district: string;
+  upazila: string;
+  union: string;
+  village: string;
+  houseRoadAddress: string;
+  items: OrderItem[];
+  itemTotal: number;
+  deliveryCharge: number;
+  deliveryChargeType?: 'fixed' | 'negotiable';
+  discountAmount: number;
+  grandTotal: number;
+  notes?: string;
+  paymentMethod: 'Cash on Delivery' | 'bKash' | 'Nagad';
+  paymentStatus: 'Pending' | 'Paid' | 'Failed';
+  status: OrderStatus;
+  createdAt: string;
+  updatedAt: string;
+  statusHistory: {
+    status: OrderStatus;
+    timestamp: string;
+    note?: string;
+  }[];
+}
+
+export interface RiderSettingsSummary {
+  enabled: boolean;
+  hasCustomPassword: boolean;
+  updatedAt?: string;
+  riderUrl: string;
+  activeSessionsCount: number;
 }
 
 export interface SeoSettings {
@@ -220,6 +325,7 @@ export interface ShortcutDownloadConfig {
   storageType: 'server' | 'storage' | 'url';
   downloadUrl: string;
   storedFileName?: string;
+  chunkCount?: number;
   updatedAt: string;
   downloadCount?: number;
 }

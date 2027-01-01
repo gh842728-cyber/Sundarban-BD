@@ -73,17 +73,22 @@ export const AiShoppingAssistant: React.FC<{ onOpenWhatsApp?: () => void }> = ()
     <>
       {/* Floating Circular Action Button */}
       {!isOpen && (
-        <div className="fixed bottom-5 right-5 z-40 flex items-center gap-2 group">
+        <div className="fixed bottom-4 right-3 sm:bottom-5 sm:right-5 z-40 flex items-center gap-2 group">
           <div className="hidden sm:block bg-white/95 text-emerald-950 font-bold text-xs py-1.5 px-3 rounded-full shadow-lg border border-emerald-200 transition-opacity">
             AI সহকারী • পাইকগাছা শপিং
           </div>
           <button
             onClick={() => setIsOpen(true)}
-            className="relative p-1 bg-gradient-to-tr from-emerald-800 to-teal-700 rounded-full shadow-2xl hover:scale-105 active:scale-95 transition-transform cursor-pointer border-2 border-amber-400"
+            className="relative p-0.5 sm:p-1 bg-gradient-to-tr from-emerald-800 to-teal-700 rounded-full shadow-xl hover:scale-105 active:scale-95 transition-transform cursor-pointer border-2 border-amber-400"
             title="SUNDARBAN BD AI সহকারী"
           >
-            <BrandLogo size={52} customLogoUrl={settings.logoUrl} />
-            <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-emerald-400 border-2 border-white rounded-full"></span>
+            <div className="sm:hidden">
+              <BrandLogo size={38} customLogoUrl={settings.logoUrl} />
+            </div>
+            <div className="hidden sm:block">
+              <BrandLogo size={48} customLogoUrl={settings.logoUrl} />
+            </div>
+            <span className="absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 bg-emerald-400 border-2 border-white rounded-full"></span>
           </button>
         </div>
       )}
