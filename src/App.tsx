@@ -19,6 +19,7 @@ import { FestivalGreetingWidget } from './components/FestivalGreetingWidget';
 import { FestivalStickerArt } from './components/common/FestivalStickers';
 import { ShortcutDownloadButton } from './components/common/ShortcutDownloadButton';
 import { QuickShareStrip } from './components/common/QrShareCard';
+import { ComboBazaarSection } from './components/ComboBazaarSection';
 import { buildWhatsAppChatUrl } from './utils/phoneUtils';
 import { useActiveStoreTheme } from './utils/storeTheme';
 import { resolveHomeSections } from './utils/homeLayout';
@@ -287,6 +288,7 @@ function MarketplaceMain() {
     );
   });
   const [sellerOpen, setSellerOpen] = useState(false);
+  const [sellerInitialTab, setSellerInitialTab] = useState<'register' | 'message'>('register');
   const [shareOpen, setShareOpen] = useState(false);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
   const [printInvoiceOrder, setPrintInvoiceOrder] = useState<Order | null>(null);
@@ -730,7 +732,10 @@ function MarketplaceMain() {
         onOpenTracking={() => handleTriggerTracking()}
         onOpenChat={() => setLiveChatOpen(true)}
         onOpenAdmin={() => setAdminOpen(true)}
-        onOpenSeller={() => setSellerOpen(true)}
+        onOpenSeller={() => {
+          setSellerInitialTab('register');
+          setSellerOpen(true);
+        }}
         onOpenNotice={() => setWelcomeNoticeOpen(true)}
         onOpenShare={() => handleTriggerShare()}
         onOpenWishlist={() => setWishlistDrawerOpen(true)}
@@ -1143,7 +1148,16 @@ function MarketplaceMain() {
               </section>
             ),
             products: (
-              <section id="products-section" className="px-3 sm:px-6 my-4">
+              <>
+                {!searchQuery.trim() && (
+                  <ComboBazaarSection
+                    onOpenOfferPage={(offerId) => {
+                      setSelectedOfferId(offerId || null);
+                      setOfferPageOpen(true);
+                    }}
+                  />
+                )}
+                <section id="products-section" className="px-3 sm:px-6 my-4">
                 <div className="bg-white rounded-xl border border-gray-200/80 shadow-xs px-3.5 sm:px-4 py-3 mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className={`w-1.5 h-6 rounded-full shrink-0 ${storeTheme.config.accentBar}`} />
@@ -1342,7 +1356,8 @@ function MarketplaceMain() {
                     )}
                   </div>
                 )}
-              </section>
+                </section>
+              </>
             ),
             services: <ServicesSection />,
             reviews: <ReviewsShowcaseSection />,
@@ -1420,14 +1435,27 @@ function MarketplaceMain() {
         onOpenTracking={() => handleTriggerTracking()}
         onOpenChat={() => setLiveChatOpen(true)}
         onOpenAdmin={() => setAdminOpen(true)}
-        onOpenSeller={() => setSellerOpen(true)}
+        onOpenSeller={() => {
+          setSellerInitialTab('message');
+          setSellerOpen(true);
+        }}
         onOpenLegal={(title: string, content: string) => setLegalModalData({ title, content })}
         onOpenShare={() => handleTriggerShare()}
       />
 
       {/* 9. Floating AI Assistant Widget */}
       <ModalErrorBoundary>
-        <AiShoppingAssistant />
+        <AiShoppingAssistant
+          onOpenSellerMessage={() => {
+            setSellerInitialTab('message');
+            setSellerOpen(true);
+          }}
+          onOpenOffers={() => {
+            setSelectedOfferId(null);
+            setOfferPageOpen(true);
+          }}
+          onOpenTracking={() => handleTriggerTracking()}
+        />
       </ModalErrorBoundary>
 
       {/* Real-Time Live Order Alert & Product Sync Toast */}
@@ -1555,6 +1583,7 @@ function MarketplaceMain() {
         {sellerOpen && (
           <SellerPortalModal
             isOpen={sellerOpen}
+            initialTab={sellerInitialTab}
             onClose={() => setSellerOpen(false)}
           />
         )}

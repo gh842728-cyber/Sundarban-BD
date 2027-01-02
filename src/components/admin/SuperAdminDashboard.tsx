@@ -3209,24 +3209,33 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {messages.map((msg) => (
-                      <div
-                        key={msg.id}
-                        className={`p-3.5 rounded-xl border space-y-2 ${
-                          msg.sender === 'admin'
-                            ? 'bg-emerald-50 border-emerald-200 ml-4 sm:ml-6'
-                            : 'bg-gray-50 border-gray-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-black text-gray-900 text-xs truncate">
-                              {msg.sender === 'admin' ? '🛡️ SUNDARBAN BD অ্যাডমিন' : msg.customerName}
-                            </span>
-                            {msg.customerPhone && (
-                              <span className="text-[11px] text-gray-500">({msg.customerPhone})</span>
-                            )}
-                          </div>
+                    {messages.map((msg) => {
+                      const isSellerMsg = String(msg.customerName || '').includes('[দোকানদার]');
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`p-3.5 rounded-xl border space-y-2 ${
+                            msg.sender === 'admin'
+                              ? 'bg-emerald-50 border-emerald-200 ml-4 sm:ml-6'
+                              : isSellerMsg
+                              ? 'bg-amber-50 border-amber-300'
+                              : 'bg-gray-50 border-gray-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                              <span className="font-black text-gray-900 text-xs truncate">
+                                {msg.sender === 'admin' ? '🛡️ SUNDARBAN BD অ্যাডমিন' : msg.customerName}
+                              </span>
+                              {isSellerMsg && (
+                                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-gray-950 font-black text-[10px]">
+                                  দোকানদার বার্তা
+                                </span>
+                              )}
+                              {msg.customerPhone && (
+                                <span className="text-[11px] text-gray-600 font-semibold">({msg.customerPhone})</span>
+                              )}
+                            </div>
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-[10px] text-gray-400">
                               {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -3249,8 +3258,9 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                           </div>
                         </div>
                         <p className="text-xs text-gray-800 font-medium">{msg.text}</p>
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 

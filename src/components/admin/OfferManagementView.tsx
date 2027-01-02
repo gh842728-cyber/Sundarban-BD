@@ -185,10 +185,10 @@ export const OfferManagementView: React.FC<OfferManagementViewProps> = ({ onNoti
         <div>
           <h3 className="font-black text-base text-gray-900 flex items-center gap-2">
             <Tag className="w-5 h-5 text-rose-600" />
-            <span>অফার ম্যানেজমেন্ট (Offer Management)</span>
+            <span>কম্বো বাজার ও অফার ম্যানেজমেন্ট (Combo & Offers)</span>
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            অফার তৈরি করুন, অফারের সাথে পণ্য যুক্ত করুন এবং ON/OFF বাটনে কাস্টমারদের দেখানো নিয়ন্ত্রণ করুন।
+            এখানে চালু (ON) করা প্রতিটি কম্বো প্যাক ও অফার সরাসরি হোমপেজের <strong>&ldquo;কম্বো বাজার প্যাক&rdquo;</strong> অংশে সুন্দরভাবে দেখাবে।
           </p>
         </div>
 

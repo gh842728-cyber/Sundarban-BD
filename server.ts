@@ -4607,91 +4607,270 @@ async function startServer() {
     res.json({ success: true, message: 'Database restored successfully' });
   });
 
-  // Smart AI Assistant Endpoint
+  // Smart AI Assistant Endpoint (Enhanced: products, combos, services, seller msg, delivery, APK/PC, Gemini)
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const { query } = req.body;
-    if (!query) {
+    const rawQuery = String(req.body?.query || '').trim();
+    if (!rawQuery) {
       return res.status(400).json({ reply: 'দয়া করে আপনার প্রশ্নটি লিখুন।' });
     }
 
-    // 1. First check matching Admin Q&A Knowledge base
-    const lowerQuery = query.toLowerCase();
-    for (const faq of db.faqList) {
-      const qTokens = faq.question.toLowerCase().split(/\s+/);
+    const lowerQuery = rawQuery.toLowerCase();
+    const s = (db.settings || {}) as Record<string, any>;
+    const hotline = String(s.officialPhone || '01932-813616').trim();
+    const secHotline = String(s.secondaryPhone || '01913-178633').trim();
+    const nearCharge = Number(s.deliveryCharges?.paikgachaNear ?? 20);
+    const medCharge = Number(s.deliveryCharges?.paikgachaMedium ?? 50);
+    const freeMin = Number(s.deliveryCharges?.freeDeliveryMin ?? 1500);
+    const activeProducts = (db.products || []).filter((p: any) => p && p.status !== 'draft' && !p.isHidden);
+    const activeOffers = (db.offers || []).filter((o: any) => o && o.active);
+    const activeServices = (db.services || []).filter((sv: any) => sv && sv.active);
+
+    const toCard = (p: any) => ({
+      id: p.id,
+      nameBn: p.nameBn,
+      salePrice: p.salePrice,
+      regularPrice: p.regularPrice,
+      unit: p.unit || 'পিস',
+      stockQuantity: Number(p.stockQuantity ?? 0),
+      image: p.images?.[0] || '',
+    });
+
+    // Helper: quick keyword test
+    const hasAny = (words: string[]) => words.some((w) => lowerQuery.includes(w));
+
+    // 0. Greetings
+    if (hasAny(['সালাম', 'আসসালামু', 'assalamu', 'salam', 'হ্যালো', 'হাই', 'hello', 'hi ', 'hey']) && rawQuery.length < 30) {
+      return res.json({
+        reply: `ওয়ালাইকুম আসসালাম! SUNDARBAN BD-তে স্বাগতম। আজকে কী খুঁজছেন? আপনি যেকোনো পণ্যের দাম, কম্বো বাজার প্যাক, ডেলিভারি চার্জ, সার্ভিসসমূহ অথবা দোকানদার হিসেবে যুক্ত হওয়ার নিয়ম জানতে পারেন।`,
+        source: 'assistant',
+        actions: ['offers', 'services', 'whatsapp'],
+      });
+    }
+
+    // 1. Seller / Shopkeeper Messaging Inquiry
+    if (hasAny(['দোকানদার', 'সেলার', 'seller', 'vendor', 'মামা', 'বিক্রি করতে', 'বিক্রি করব', 'দোকান যুক্ত', 'মালিক', 'মেসেজ'])) {
+      return res.json({
+        reply: `অবশ্যই! যেকোনো দোকানদার, খামারি বা বিক্রেতা সরাসরি আমাদের ওয়েবসাইট থেকেই মালিক/মামার কাছে মেসেজ পাঠাতে পারবেন।\n\n• নিচের "দোকানদার মেসেজ" বাটনে চাপ দিয়ে **সেলার কর্নার → মালিকের কাছে মেসেজ** ট্যাবে গিয়ে নাম, মোবাইল নম্বর ও বার্তা লিখুন।\n• জরুরি কথা বলতে কল/WhatsApp করুন: ${hotline} / ${secHotline}`,
+        source: 'assistant',
+        actions: ['seller', 'whatsapp'],
+      });
+    }
+
+    // 2. Combo Bazaar / Offers
+    if (hasAny(['কম্বো', 'কম্ব', 'combo', 'প্যাকেজ', 'pack', 'অফার', 'offer', 'ডিসকাউন্ট', 'ছাড়', 'discount'])) {
+      if (activeOffers.length > 0) {
+        const lines = activeOffers
+          .slice(0, 4)
+          .map((o: any, idx: number) => {
+            const priceStr = o.offerPrice ? ` — ৳${o.offerPrice}` : '';
+            const discStr = o.discountPercent ? ` (${o.discountPercent}% ছাড়)` : '';
+            return `${idx + 1}. ${o.title}${priceStr}${discStr}`;
+          })
+          .join('\n');
+        return res.json({
+          reply: `আমাদের চলমান কম্বো বাজার ও বিশেষ অফারসমূহ:\n${lines}\n\nহোমপেজের "কম্বো বাজার" অংশে বা নিচের "কম্বো অফার দেখুন" বাটনে চাপ দিয়ে ১-ক্লিকেই সব একসাথে কার্টে নিতে পারবেন!`,
+          source: 'product_catalog',
+          actions: ['offers', 'whatsapp'],
+        });
+      }
+      return res.json({
+        reply: `এই মুহূর্তে কোনো কম্বো প্যাক চালু নেই। তবে আপনি হোমপেজের ফ্ল্যাশ ডিল ও ছাড়কৃত পণ্য থেকে সরাসরি সাশ্রয়ী দামে অর্ডার করতে পারবেন!`,
+        source: 'assistant',
+        actions: ['offers'],
+      });
+    }
+
+    // 3. Services Inquiry
+    if (hasAny(['সার্ভিস', 'service', 'সেবা', 'বই', 'কেক', 'পার্টি'])) {
+      if (activeServices.length > 0) {
+        const lines = activeServices
+          .slice(0, 5)
+          .map((sv: any, idx: number) => `${idx + 1}. ${sv.title}${sv.priceNote ? ` (${sv.priceNote})` : ''}`)
+          .join('\n');
+        return res.json({
+          reply: `আমাদের বিশেষ সার্ভিসসমূহ:\n${lines}\n\nযেকোনো সার্ভিস নিতে সরাসরি কল/WhatsApp করুন: ${hotline} বা নিচের বাটনে চাপ দিন।`,
+          source: 'product_catalog',
+          actions: ['services', 'whatsapp'],
+        });
+      }
+    }
+
+    // 4. App / APK / PC Shortcut Inquiry
+    if (hasAny(['apk', 'app', 'অ্যাপ', 'কম্পিউটার', 'pc', 'laptop', 'শর্টকাট', 'shortcut', 'ডাউনলোড', 'download'])) {
+      return res.json({
+        reply: `আমাদের Android ও Computer দুই ধরনের সহজ অপশন আছে:\n\n• **Android ফোন:** উপরের **APK / PC** বাটনে চাপ দিয়ে সরাসরি APK ডাউনলোড করুন।\n• **Computer (PC):** **APK / PC → Computer (PC)** চাপলেই সহজ ৩-ধাপের শর্টকাট নিয়ম ও ১-ক্লিকে ডেস্কটপ শর্টকাট (.url) ফাইল পাবেন!`,
+        source: 'assistant',
+      });
+    }
+
+    // 5. Order Tracking / Hotline / QR
+    if (hasAny(['ট্র্যাক', 'track', 'অর্ডার কোথায়', 'অর্ডার চেক', 'অবস্থা', 'নম্বর', 'হটলাইন', 'ফোন', 'contact', 'qr', 'স্ক্যান'])) {
+      return res.json({
+        reply: `📞 হটলাইন / WhatsApp: ${hotline}${secHotline && secHotline !== hotline ? ` / ${secHotline}` : ''}\n\n• অর্ডারের অবস্থান দেখতে নিচের **"অর্ডার ট্র্যাক"** বাটনে চাপ দিন।\n• বন্ধুদের সাথে শেয়ার করতে ব্যানারের নিচের **QR স্ক্যানার ও শেয়ার** অংশে যান।`,
+        source: 'assistant',
+        actions: ['track', 'whatsapp'],
+      });
+    }
+
+    // 6. Delivery Info
+    if (hasAny(['ডেলিভারি', 'delivery', 'চার্জ', 'charge', 'ভাড়া', 'কোথায়', 'গদাইপুর', 'কপিলমুনি', 'পৌরসভা', 'পাইকগাছা'])) {
+      return res.json({
+        reply: `🚚 পাইকগাছা উপজেলায় আমাদের দ্রুত হোম ডেলিভারি চালু রয়েছে:\n• ৭নং গদাইপুর / নিকটবর্তী: **৳${nearCharge}**\n• পৌরসভা ও ২নং কপিলমুনি: **৳${medCharge}**\n• অন্যান্য ইউনিয়ন: আলোচনা সাপেক্ষে\n• ৳${freeMin}+ অর্ডারে **ফ্রি ডেলিভারি!**`,
+        source: 'assistant',
+        actions: ['whatsapp'],
+      });
+    }
+
+    // 7. Payment Info
+    if (hasAny(['পেমেন্ট', 'payment', 'টাকা', 'বিকাশ', 'bkash', 'নগদ', 'nagad', 'ক্যাশ', 'cod'])) {
+      const bkash = s.paymentMethods?.bkashNumber ? ` (${s.paymentMethods.bkashNumber})` : '';
+      const nagad = s.paymentMethods?.nagadNumber ? ` (${s.paymentMethods.nagadNumber})` : '';
+      return res.json({
+        reply: `আপনি নিশ্চিন্তে ৩ভাবে মূল্য পরিশোধ করতে পারবেন:\n• **Cash on Delivery (COD):** পণ্য হাতে পেয়ে টাকা দিন\n• **bKash:** চালু${bkash}\n• **Nagad:** চালু${nagad}`,
+        source: 'assistant',
+        actions: ['whatsapp'],
+      });
+    }
+
+    // 8. Budget / Price under X search (e.g., "৩০০ টাকার নিচে", "500 takar kom")
+    const bnDigits = '০১২৩৪৫৬৭৮৯';
+    const normalizedDigits = rawQuery.replace(/[০-৯]/g, (d) => String(bnDigits.indexOf(d)));
+    const priceMatch = normalizedDigits.match(/(\d{2,5})/);
+    if (priceMatch && hasAny(['নিচে', 'কম', 'ভেতর', 'মধ্যে', 'under', 'below', 'budget', 'বাজেট'])) {
+      const limit = Number(priceMatch[1]);
+      if (limit > 0) {
+        const underProds = activeProducts
+          .filter((p: any) => Number(p.salePrice) <= limit)
+          .sort((a: any, b: any) => Number(a.salePrice) - Number(b.salePrice))
+          .slice(0, 3);
+        if (underProds.length > 0) {
+          return res.json({
+            reply: `৳${limit}-এর মধ্যে আমাদের জনপ্রিয় ${underProds.length}টি পণ্য নিচে দেওয়া হলো — ১-ক্লিকেই কার্টে যোগ করতে পারবেন:`,
+            source: 'product_catalog',
+            products: underProds.map(toCard),
+          });
+        }
+      }
+    }
+
+    // 9. Admin Q&A Knowledge Base
+    for (const faq of db.faqList || []) {
+      const qTokens = String(faq.question || '').toLowerCase().split(/\s+/);
       const matchCount = qTokens.filter((token: string) => token.length > 2 && lowerQuery.includes(token)).length;
-      if (matchCount >= 2 || lowerQuery.includes(faq.question.toLowerCase())) {
+      if (matchCount >= 2 || (faq.question && lowerQuery.includes(String(faq.question).toLowerCase()))) {
         return res.json({ reply: faq.answer, source: 'knowledge_base' });
       }
     }
 
-    // 2. Check if inquiring about specific live products in stock
-    const matchingProducts = db.products.filter(
-      (p) =>
-        lowerQuery.includes(p.nameBn.toLowerCase()) ||
-        lowerQuery.includes(p.nameEn.toLowerCase()) ||
-        lowerQuery.includes(p.category.toLowerCase())
+    // 10. Smart Live Product Matching (Bengali + English + common Banglish keywords)
+    const banglishMap: Record<string, string[]> = {
+      murgi: ['মুরগি', 'chicken', 'broiler', 'ব্রয়লার', 'দেশি'],
+      mach: ['মাছ', 'fish', 'রুই', 'কাতলা', 'চিংড়ি', 'ইলিশ'],
+      modhu: ['মধু', 'honey'],
+      gorur: ['গরু', 'beef', 'মাংস'],
+      dim: ['ডিম', 'egg'],
+      cake: ['কেক', 'বেকারি', 'bakery', 'পিঠা', 'মিষ্টি'],
+      boi: ['বই', 'book'],
+      chal: ['চাল', 'rice', 'ডাল'],
+      tel: ['তেল', 'oil'],
+    };
+    const expandedTokens = new Set<string>(
+      lowerQuery
+        .split(/[\s,।?!.]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2)
     );
-
-    if (matchingProducts.length > 0) {
-      const topP = matchingProducts[0];
-      const stockMsg = topP.stockQuantity > 0 ? `বর্তমানে স্টকে আছে (${topP.stockQuantity} ${topP.unit})।` : 'বর্তমানে স্টক শেষ।';
-      return res.json({
-        reply: `আমাদের কাছে "${topP.nameBn}" পাওয়া যাচ্ছে। মূল্য: ৳${topP.salePrice} (প্রতি ${topP.unit})। ${stockMsg} সরাসরি অর্ডার করতে হোমপেজে "অর্ডার করুন" চাপুন।`,
-        source: 'product_catalog',
-      });
-    }
-
-    // 3. If Gemini API key is available, call Gemini 3.8 Flash
-    if (process.env.GEMINI_API_KEY) {
-      try {
-        const ai = new GoogleGenAI();
-        const availableProductsSummary = db.products
-          .slice(0, 10)
-          .map((p) => `${p.nameBn} (${p.category}): ৳${p.salePrice}/${p.unit}, স্টক: ${p.stockQuantity}`)
-          .join('\n');
-
-        const systemInstruction = `You are the polite, helpful AI Shopping Assistant for "SUNDARBAN BD" (বাংলাদেশের অনলাইন মার্কেটপ্লেস).
-Rules:
-1. Speak in clean, polite Bengali.
-2. Current delivery area: পাইকগাছা উপজেলা, খুলনা (Paikgacha Upazila only). Other areas are not supported yet.
-3. Paikgacha delivery charges: ৳30 (পৌরসভা/নিকটবর্তী), ৳40 (সাধারণ ইউনিয়ন), ৳50 (দূরবর্তী ইউনিয়ন). Free delivery on orders over ৳1500.
-4. Payment methods: Cash on Delivery (COD), bKash, Nagad.
-5. You CANNOT confirm or cancel orders directly. Explain that only the SUNDARBAN BD Admin can confirm or cancel orders after verifying.
-6. Current available products in catalog:
-${availableProductsSummary || 'কোন পণ্য এখনো যুক্ত করা হয়নি। অ্যাডমিন প্যানেল থেকে খুব শীঘ্রই পণ্য আপলোড করা হবে।'}
-7. Keep answers concise, helpful, and friendly.`;
-
-        const response = await ai.models.generateContent({
-          model: 'gemini-3.8-flash',
-          contents: query,
-          config: {
-            systemInstruction,
-            maxOutputTokens: 250,
-          },
-        });
-
-        const reply = response.text || 'ধন্যবাদ! আপনার যেকোনো প্রশ্নের জন্য আমাদের WhatsApp অথবা সরাসরি মেসেজ অপশনে যোগাযোগ করুন।';
-        return res.json({ reply, source: 'gemini' });
-      } catch (err) {
-        console.warn('Gemini API call failed, falling back to rule-based assistance:', err);
+    for (const [key, synonyms] of Object.entries(banglishMap)) {
+      if (lowerQuery.includes(key) || synonyms.some((syn) => lowerQuery.includes(syn))) {
+        synonyms.forEach((syn) => expandedTokens.add(syn));
       }
     }
 
-    // 4. Default contextual assistance fallback
-    let fallbackReply =
-      'SUNDARBAN BD-তে স্বাগতম! আমাদের ডেলিভারি সেবা বর্তমানে শুধুমাত্র পাইকগাছা উপজেলার মধ্যে সীমাবদ্ধ। যেকোনো পণ্য অর্ডার করতে হোমপেজ থেকে কার্টে যোগ করুন। বিস্তারিত জানতে আমাদের অফিসিয়াল WhatsApp-এ যোগাযোগ করতে পারেন।';
-    if (lowerQuery.includes('ডেলিভারি') || lowerQuery.includes('কোথায়')) {
-      fallbackReply =
-        'আমাদের ডেলিভারি বর্তমানে শুধুমাত্র খুলনা জেলার পাইকগাছা উপজেলার সকল ইউনিয়নে চালু রয়েছে। চার্জ মাত্র ৩০ টাকা।';
-    } else if (lowerQuery.includes('মুরগি') || lowerQuery.includes('হাঁস') || lowerQuery.includes('মাছ')) {
-      fallbackReply =
-        'আমাদের প্ল্যাটফর্মে দেশি মুরগি, ব্রয়লার, মাছ ও শাকসবজি নিয়মিত আপডেট করা হয়। হোমপেজের তালিকা থেকে লাইভ স্টক দেখে সরাসরি অর্ডার করতে পারেন।';
-    } else if (lowerQuery.includes('টাকা') || lowerQuery.includes('পেমেন্ট') || lowerQuery.includes('বিকাশ')) {
-      fallbackReply =
-        'আপনি পণ্য হাতে পেয়ে Cash on Delivery-তে অথবা বিকাশ ও নগদে নিশ্চিন্তে মূল্য পরিশোধ করতে পারবেন।';
+    const matchingProducts = activeProducts
+      .map((p: any) => {
+        const hay = `${p.nameBn || ''} ${p.nameEn || ''} ${p.category || ''} ${p.description || ''}`.toLowerCase();
+        let score = 0;
+        if (lowerQuery.includes(String(p.nameBn || '').toLowerCase()) && p.nameBn) score += 5;
+        if (lowerQuery.includes(String(p.nameEn || '').toLowerCase()) && p.nameEn) score += 5;
+        expandedTokens.forEach((tok) => {
+          if (hay.includes(tok)) score += 2;
+        });
+        return { p, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((x) => x.p);
+
+    if (matchingProducts.length > 0) {
+      const top = matchingProducts[0];
+      const stockMsg =
+        Number(top.stockQuantity) > 0
+          ? `বর্তমানে স্টকে আছে (${top.stockQuantity} ${top.unit || 'পিস'})।`
+          : 'বর্তমানে স্টক শেষ হতে পারে, নিশ্চিত হতে WhatsApp করুন।';
+      return res.json({
+        reply:
+          matchingProducts.length === 1
+            ? `আমাদের কাছে "${top.nameBn}" পাওয়া যাচ্ছে — মূল্য ৳${top.salePrice}/${top.unit || 'পিস'}। ${stockMsg} নিচের কার্ড থেকে সরাসরি কার্টে যোগ করুন:`
+            : `আপনার খোঁজার সাথে মিল থাকা ${matchingProducts.length}টি লাইভ পণ্য নিচে দেওয়া হলো — ১-ক্লিকেই কার্টে যোগ করতে পারবেন:`,
+        source: 'product_catalog',
+        products: matchingProducts.map(toCard),
+        actions: ['whatsapp'],
+      });
     }
 
-    return res.json({ reply: fallbackReply, source: 'fallback' });
+    // 11. Gemini AI (when configured) with full live store context
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const ai = new GoogleGenAI();
+        const availableProductsSummary = activeProducts
+          .slice(0, 20)
+          .map((p: any) => `${p.nameBn} (${p.category}): ৳${p.salePrice}/${p.unit}, স্টক: ${p.stockQuantity}`)
+          .join('\n');
+        const offersSummary = activeOffers
+          .slice(0, 8)
+          .map((o: any) => `${o.title}${o.offerPrice ? ` (৳${o.offerPrice})` : ''}`)
+          .join(', ');
+        const servicesSummary = activeServices.slice(0, 8).map((sv: any) => sv.title).join(', ');
+
+        const systemInstruction = `You are the warm, smart, helpful AI Shopping Assistant for "SUNDARBAN BD" (সুন্দরবন বিডি - পাইকগাছার অনলাইন মার্কেটপ্লেস).
+Rules:
+1. Reply in clear, friendly, natural Bengali (or English if user asks strictly in English).
+2. Delivery area: পাইকগাছা উপজেলা, খুলনা (Paikgacha Upazila).
+3. Delivery charges: গদাইপুর/নিকটবর্তী ৳${nearCharge}, পৌরসভা/কপিলমুনি ৳${medCharge}, অন্যান্য ইউনিয়ন আলোচনা সাপেক্ষে। Free delivery over ৳${freeMin}.
+4. Payment: Cash on Delivery (COD), bKash, Nagad.
+5. Hotline/WhatsApp: ${hotline} / ${secHotline}.
+6. Shopkeepers/vendors can message the owner directly from "সেলার কর্নার → মালিকের কাছে মেসেজ".
+7. Only the Admin confirms/cancels orders.
+8. Live products:\n${availableProductsSummary || 'কোনো পণ্য এখনো যুক্ত হয়নি।'}
+9. Active combo packs/offers: ${offersSummary || 'নেই'}
+10. Active services: ${servicesSummary || 'নেই'}
+11. Keep answers concise, structured, and helpful.`;
+
+        const response = await ai.models.generateContent({
+          model: 'gemini-3.8-flash',
+          contents: rawQuery,
+          config: {
+            systemInstruction,
+            maxOutputTokens: 420,
+          },
+        });
+
+        const reply =
+          response.text ||
+          `ধন্যবাদ! বিস্তারিত জানতে আমাদের WhatsApp (${hotline}) অথবা সরাসরি মেসেজ অপশনে যোগাযোগ করুন।`;
+        return res.json({ reply, source: 'gemini', actions: ['whatsapp'] });
+      } catch (err) {
+        console.warn('Gemini API call failed, falling back to smart assistant:', err);
+      }
+    }
+
+    // 12. Smart Contextual Fallback with quick guidance
+    return res.json({
+      reply: `আমি পাইকগাছার SUNDARBAN BD AI সহকারী! আপনি নিচের বিষয়গুলো জিজ্ঞাসা করতে পারেন:\n• যেকোনো পণ্যের নাম বা দাম (যেমন: "দেশি মুরগি", "৫০০ টাকার নিচে")\n• কম্বো বাজার প্যাক ও সার্ভিসসমূহ\n• ডেলিভারি চার্জ ও পেমেন্ট নিয়ম\n• দোকানদার হিসেবে মালিক/মামার কাছে মেসেজ পাঠানোর নিয়ম`,
+      source: 'fallback',
+      actions: ['offers', 'services', 'seller', 'whatsapp'],
+    });
   });
 
   // ===================== SEO DIAGNOSTICS & SHORTCUT DOWNLOAD SYSTEM =====================
