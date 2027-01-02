@@ -2100,8 +2100,10 @@ async function startServer() {
   });
 
   // Central sync endpoint for all devices (public-safe: strips passwords, purchase prices & lucky coupon secret code)
-  app.get('/api/data', async (_req: Request, res: Response) => {
+  app.get('/api/data', async (req: Request, res: Response) => {
     await ensureFreshFromFirestore();
+    const adminBearer = req.headers.authorization?.replace('Bearer ', '').trim();
+    const isAdminCaller = adminBearer ? await verifyAdminSessionToken(adminBearer) : false;
     const rawPublicSettings = stripSecretSettings(db.settings);
     const publicSettings = {
       ...rawPublicSettings,
@@ -2120,7 +2122,7 @@ async function startServer() {
       offerBanners: db.offerBanners || [],
       offers: db.offers || [],
       services: db.services || [],
-      notifications: db.adminNotifications || [],
+      notifications: isAdminCaller ? db.adminNotifications || [] : [],
       sigs: getSyncSignatures(),
       serverTime: new Date().toISOString(),
     });

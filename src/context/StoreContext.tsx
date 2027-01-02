@@ -397,6 +397,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [adminToken, setAdminToken] = useState<string | null>(() => {
     return localStorage.getItem('sundarban_admin_token') || null;
   });
+  const adminTokenRef = useRef<string | null>(adminToken);
+  useEffect(() => {
+    adminTokenRef.current = adminToken;
+    if (!adminToken) {
+      setLatestOrderAlert(null);
+      setNotifications([]);
+    }
+  }, [adminToken]);
+
+  const triggerAdminOrderAlert = useCallback((order: Order, titleText = '🔔 নতুন অর্ডার এসেছে!') => {
+    if (!adminTokenRef.current) return;
+    setLatestOrderAlert(order);
+    playOrderAlertSound();
+    showBrowserNotification(titleText, {
+      body: `${order.customerName} - ৳${order.grandTotal} (${order.union || 'পাইকগাছা'})`,
+    });
+  }, []);
 
   const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
     try {
@@ -634,7 +651,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       // Run HTTP /api/data + Cloud Firestore server reads concurrently so neither can stall the other
       const apiDataPromise = withTimeout(
-        fetch(`/api/data?_t=${Date.now()}`, { cache: 'no-store' }).then(async (res) => {
+        fetch(`/api/data?_t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: adminTokenRef.current ? { Authorization: `Bearer ${adminTokenRef.current}` } : undefined,
+        }).then(async (res) => {
           const ct = res.headers.get('content-type') || '';
           if (res.ok && ct.includes('application/json')) {
             return await res.json();
@@ -749,13 +769,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
 
       if (notifsRes.status === 'fulfilled' && !notifsRes.value.metadata.fromCache) {
-        const liveNotifs: AdminNotification[] = [];
-        notifsRes.value.forEach((d) => {
-          const data = d.data() as AdminNotification;
-          if (data && data.title) liveNotifs.push({ ...data, id: d.id });
-        });
-        liveNotifs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-        setNotifications(liveNotifs.slice(0, 150));
+        if (adminTokenRef.current) {
+          const liveNotifs: AdminNotification[] = [];
+          notifsRes.value.forEach((d) => {
+            const data = d.data() as AdminNotification;
+            if (data && data.title) liveNotifs.push({ ...data, id: d.id });
+          });
+          liveNotifs.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+          setNotifications(liveNotifs.slice(0, 150));
+        } else {
+          setNotifications([]);
+        }
         firestoreNotifsOk = true;
       }
 
@@ -856,13 +880,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               !knownOrderIdsRef.current.has(ord.id) &&
               !knownOrderIdsRef.current.has(ord.id.replace(/^#/, ''))
           );
-          if (brandNewOrders.length > 0) {
-            const latest = brandNewOrders[0];
-            setLatestOrderAlert(latest);
-            playOrderAlertSound();
-            showBrowserNotification('🔔 নতুন অর্ডার এসেছে!', {
-              body: `${latest.customerName} - ৳${latest.grandTotal} (${latest.union || 'পাইকগাছা'})`,
-            });
+          if (brandNewOrders.length > 0 && adminTokenRef.current) {
+            triggerAdminOrderAlert(brandNewOrders[0]);
           }
         }
 
@@ -927,13 +946,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 !knownOrderIdsRef.current.has(ord.id) &&
                 !knownOrderIdsRef.current.has(ord.id.replace(/^#/, ''))
             );
-            if (brandNewOrders.length > 0) {
-              const latest = brandNewOrders[0];
-              setLatestOrderAlert(latest);
-              playOrderAlertSound();
-              showBrowserNotification('🔔 নতুন অর্ডার এসেছে!', {
-                body: `${latest.customerName} - ৳${latest.grandTotal} (${latest.union || 'পাইকগাছা'})`,
-              });
+            if (brandNewOrders.length > 0 && adminTokenRef.current) {
+              triggerAdminOrderAlert(brandNewOrders[0]);
             }
           }
           freshOrders.forEach((o: Order) => {
@@ -957,7 +971,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           const sorted = [...data.offers].sort((a: Offer, b: Offer) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
           setOffers(sorted);
         }
-        if (!firestoreNotifsOk && Array.isArray(data.notifications)) {
+        if (!firestoreNotifsOk && Array.isArray(data.notifications) && adminTokenRef.current) {
           setNotifications(data.notifications);
         }
         if (Array.isArray(data.services)) {
@@ -1223,13 +1237,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   !knownOrderIdsRef.current.has(ord.id.replace(/^#/, ''))
               );
 
-              if (brandNewOrders.length > 0) {
-                const latest = brandNewOrders[0];
-                setLatestOrderAlert(latest);
-                playOrderAlertSound();
-                showBrowserNotification('🔔 নতুন অর্ডার এসেছে!', {
-                  body: `${latest.customerName} - ৳${latest.grandTotal} (${latest.union || 'পাইকগাছা'})`,
-                });
+              if (brandNewOrders.length > 0 && adminTokenRef.current) {
+                triggerAdminOrderAlert(brandNewOrders[0]);
               }
             }
 
@@ -1479,6 +1488,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       unsubscribeNotifications = onSnapshot(
         collection(firestoreDb, 'admin_notifications'),
         (snapshot) => {
+          if (!adminTokenRef.current) {
+            setNotifications([]);
+            return;
+          }
           const liveNotifs: AdminNotification[] = [];
           snapshot.forEach((docSnap) => {
             const data = docSnap.data() as AdminNotification;
@@ -1569,7 +1582,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       isApplyingDelta = true;
       try {
         const dataRes = await withTimeout(
-          fetch(`/api/data?_t=${Date.now()}`, { cache: 'no-store' }),
+          fetch(`/api/data?_t=${Date.now()}`, {
+            cache: 'no-store',
+            headers: adminTokenRef.current ? { Authorization: `Bearer ${adminTokenRef.current}` } : undefined,
+          }),
           10000,
           'Sync data fetch timeout'
         );
@@ -1600,13 +1616,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   !knownOrderIdsRef.current.has(ord.id) &&
                   !knownOrderIdsRef.current.has((ord.id || '').replace(/^#/, ''))
               );
-              if (brandNewOrders.length > 0) {
-                const latest = brandNewOrders[0];
-                setLatestOrderAlert(latest);
-                playOrderAlertSound();
-                showBrowserNotification('🔔 নতুন অর্ডার এসেছে!', {
-                  body: `${latest.customerName} - ৳${latest.grandTotal} (${latest.union || 'পাইকগাছা'})`,
-                });
+              if (brandNewOrders.length > 0 && adminTokenRef.current) {
+                triggerAdminOrderAlert(brandNewOrders[0]);
               }
             }
             freshOrders.forEach((o: Order) => {
@@ -1641,7 +1652,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             const sortedS = [...data.services].sort((a: ServiceItem, b: ServiceItem) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
             setServices(sortedS);
           }
-          if (effectiveSigs.notificationsSig !== prev.notificationsSig && Array.isArray(data.notifications)) {
+          if (effectiveSigs.notificationsSig !== prev.notificationsSig && Array.isArray(data.notifications) && adminTokenRef.current) {
             setNotifications(data.notifications);
           }
           if (effectiveSigs.settingsSig !== prev.settingsSig && data.settings) {
@@ -2392,11 +2403,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       knownOrderIdsRef.current.add(finalId);
       knownOrderIdsRef.current.add(finalCleanId);
 
-      playOrderAlertSound();
-      setLatestOrderAlert(persistedOrder);
-      showBrowserNotification('🔔 নতুন অর্ডার!', {
-        body: `${persistedOrder.customerName} — ৳${persistedOrder.grandTotal} (${finalId})`,
-      });
+      // Only alert the Admin browser — customers already see their own Order Success popup
+      if (adminTokenRef.current) {
+        triggerAdminOrderAlert(persistedOrder, '🔔 নতুন অর্ডার!');
+      }
       setRecentOrderIds((prev) => [finalId, ...prev.filter((id) => id !== finalId)].slice(0, 10));
 
       setOrders((prev) => {
