@@ -42,7 +42,7 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
   initialColor,
   onSuccess,
 }) => {
-  const { cart, submitOrder, settings, luckyCoupon, myLuckyClaim, customerUser, openLoginModal } = useStore();
+  const { cart, submitOrder, settings, luckyCoupon, myLuckyClaim, activeCustomerProfile, isCustomerLoggedIn, openLoginModal } = useStore();
 
   const [customerName, setCustomerName] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
@@ -94,14 +94,17 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
     if (isOpen) {
       idempotencyKeyRef.current = `idem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
       submitLockRef.current = false;
-      if (!customerName.trim() && customerUser?.displayName) {
-        setCustomerName(customerUser.displayName);
+      if (!customerName.trim() && activeCustomerProfile?.displayName) {
+        setCustomerName(activeCustomerProfile.displayName);
+      }
+      if (!mobileNumber.trim() && activeCustomerProfile?.phone) {
+        setMobileNumber(activeCustomerProfile.phone);
       }
     } else {
       setErrorMessage('');
       setCouponMsg(null);
     }
-  }, [isOpen, customerUser]);
+  }, [isOpen, activeCustomerProfile]);
 
   if (!isOpen) return null;
 
@@ -985,13 +988,13 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                 <span>{errorMessage}</span>
               </div>
-              {/লগইন|Google/i.test(errorMessage) && !customerUser && (
+              {/লগইন|Google|নম্বর/i.test(errorMessage) && !isCustomerLoggedIn && (
                 <button
                   type="button"
                   onClick={() => openLoginModal(() => setErrorMessage(''))}
                   className="px-3 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white rounded-lg text-xs font-black shrink-0 cursor-pointer"
                 >
-                  Google দিয়ে লগইন করুন
+                  লগইন করুন (নম্বর / Google)
                 </button>
               )}
             </div>

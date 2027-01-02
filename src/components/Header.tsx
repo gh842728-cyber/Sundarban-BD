@@ -73,6 +73,7 @@ export const Header: React.FC<HeaderProps> = ({
     orders,
     connectionStatus,
     customerUser,
+    activeCustomerProfile,
     openLoginModal,
     signOutCustomer,
   } = useStore();
@@ -200,16 +201,49 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            {/* Pinned Mobile Language Switcher (Always Visible on iPhone SE / 360px!) */}
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 border border-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap shrink-0"
-              title="ভাষা পরিবর্তন করুন (বাংলা / English)"
-            >
-              <Globe className="w-3 h-3 text-amber-200 shrink-0" />
-              <span>{lang === 'bn' ? 'বাংলা | EN' : 'EN | বাং'}</span>
-            </button>
+            {/* Pinned Mobile Right Corner: Language Switch + Tiny Account/Login Pill */}
+            <div className="sm:hidden flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/20 hover:bg-white/30 border border-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap shrink-0"
+                title="ভাষা পরিবর্তন করুন (বাংলা / English)"
+              >
+                <Globe className="w-2.5 h-2.5 text-amber-200 shrink-0" />
+                <span>{lang === 'bn' ? 'বাং|EN' : 'EN|বাং'}</span>
+              </button>
+              {activeCustomerProfile ? (
+                <button
+                  type="button"
+                  onClick={() => (onOpenMyOrders ? onOpenMyOrders() : setMobileMenuOpen(true))}
+                  className="inline-flex items-center gap-1 px-1 py-0.5 rounded-full bg-white/20 hover:bg-white/30 border border-amber-300/60 text-white cursor-pointer shrink-0"
+                  title={activeCustomerProfile.displayName || t('আমার অ্যাকাউন্ট', 'My Account')}
+                  aria-label={t('আমার অ্যাকাউন্ট', 'My Account')}
+                >
+                  {activeCustomerProfile.photoURL ? (
+                    <img
+                      src={activeCustomerProfile.photoURL}
+                      alt={activeCustomerProfile.displayName || 'User'}
+                      className="w-4 h-4 rounded-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <User className="w-3.5 h-3.5 text-amber-200" />
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openLoginModal()}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white font-bold text-[10px] cursor-pointer whitespace-nowrap shrink-0"
+                  title={t('অ্যাকাউন্ট / লগইন', 'Account / Login')}
+                  aria-label={t('লগইন', 'Login')}
+                >
+                  <LogIn className="w-2.5 h-2.5 text-amber-200 shrink-0" />
+                  <span>{t('লগইন', 'Login')}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Row 2 (Mobile) / Right Side (Desktop): Contact + APK Picker + Desktop EN/বাং */}
@@ -259,6 +293,51 @@ export const Header: React.FC<HeaderProps> = ({
                 <Globe className="w-3 h-3 text-amber-200 shrink-0" />
                 <span>{lang === 'bn' ? 'বাংলা | EN' : 'EN | বাং'}</span>
               </button>
+
+              {/* Subtle Corner Account / Login Control (Desktop/Tablet) */}
+              {activeCustomerProfile ? (
+                <div className="hidden sm:inline-flex items-center gap-1 pl-1 pr-1.5 py-0.5 rounded-full bg-white/15 border border-white/25 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenMyOrders?.()}
+                    className="inline-flex items-center gap-1 text-[10px] font-bold text-white hover:text-amber-200 cursor-pointer whitespace-nowrap"
+                    title={t('আমার অর্ডারসমূহ', 'My Orders')}
+                  >
+                    {activeCustomerProfile.photoURL ? (
+                      <img
+                        src={activeCustomerProfile.photoURL}
+                        alt={activeCustomerProfile.displayName || 'User'}
+                        className="w-4 h-4 rounded-full object-cover border border-amber-300"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <User className="w-3 h-3 text-amber-200" />
+                    )}
+                    <span className="max-w-20 truncate">
+                      {activeCustomerProfile.displayName?.split(' ')[0] || t('অ্যাকাউন্ট', 'Account')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => signOutCustomer()}
+                    className="p-0.5 text-rose-200 hover:text-white cursor-pointer"
+                    title={t('লগআউট করুন', 'Logout')}
+                    aria-label={t('লগআউট', 'Logout')}
+                  >
+                    <LogOut className="w-2.5 h-2.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openLoginModal()}
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 border border-white/25 text-white/95 font-bold text-[10px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                  title={t('নাম ও নম্বর অথবা Google দিয়ে লগইন', 'Sign in with Phone or Google')}
+                >
+                  <LogIn className="w-2.5 h-2.5 text-amber-200" />
+                  <span>{t('লগইন', 'Login')}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -397,54 +476,6 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               )}
             </button>
-
-            {customerUser ? (
-              <div className="hidden sm:inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-lg bg-white/15 border border-white/25 shrink-0">
-                {customerUser.photoURL ? (
-                  <img
-                    src={customerUser.photoURL}
-                    alt={customerUser.displayName || 'User'}
-                    className="w-5 h-5 rounded-full object-cover border border-amber-300"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <User className="w-4 h-4 text-white" />
-                )}
-                {onOpenMyOrders ? (
-                  <button
-                    type="button"
-                    onClick={onOpenMyOrders}
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-white hover:text-amber-200 cursor-pointer whitespace-nowrap"
-                    title={t('আমার অর্ডার দেখুন', 'View My Orders')}
-                  >
-                    <Package className="w-3.5 h-3.5 text-amber-300" />
-                    <span className="hidden lg:inline">{t('অর্ডার', 'Orders')}</span>
-                  </button>
-                ) : (
-                  <span className="hidden lg:inline text-[11px] font-bold text-white max-w-20 truncate">
-                    {customerUser.displayName || customerUser.email?.split('@')[0] || 'ক্রেতা'}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => signOutCustomer()}
-                  className="p-0.5 text-rose-200 hover:text-white cursor-pointer"
-                  title={t('লগআউট করুন', 'Logout')}
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => openLoginModal()}
-                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg text-white bg-white/15 hover:bg-white/25 border border-white/25 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                title={t('Google দিয়ে লগইন করুন', 'Sign in with Google')}
-              >
-                <LogIn className="w-3.5 h-3.5 text-amber-300" />
-                <span>{t('লগইন', 'Login')}</span>
-              </button>
-            )}
 
             {isAdmin && (
               <button
@@ -641,23 +672,28 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           {/* Customer Login / Profile + My Orders in Mobile Menu */}
-          {customerUser ? (
+          {activeCustomerProfile ? (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 py-2 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
                 <div className="flex items-center gap-2 min-w-0">
-                  {customerUser.photoURL ? (
+                  {activeCustomerProfile.photoURL ? (
                     <img
-                      src={customerUser.photoURL}
-                      alt={customerUser.displayName || 'User'}
+                      src={activeCustomerProfile.photoURL}
+                      alt={activeCustomerProfile.displayName || 'User'}
                       className="w-6 h-6 rounded-full object-cover border border-emerald-300 shrink-0"
                       referrerPolicy="no-referrer"
                     />
                   ) : (
                     <User className="w-4 h-4 text-emerald-700 shrink-0" />
                   )}
-                  <span className="font-bold text-emerald-950 truncate">
-                    {customerUser.displayName || customerUser.email || t('লগইন করা আছে', 'Signed in')}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="font-bold text-emerald-950 block truncate">
+                      {activeCustomerProfile.displayName}
+                    </span>
+                    <span className="text-[10px] text-emerald-700 block truncate">
+                      {activeCustomerProfile.phone || activeCustomerProfile.email || ''}
+                    </span>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -692,10 +728,14 @@ export const Header: React.FC<HeaderProps> = ({
                 setMobileMenuOpen(false);
                 openLoginModal();
               }}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 text-xs font-black text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-xl cursor-pointer"
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 text-xs font-bold text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-xl cursor-pointer"
             >
-              <LogIn className="w-4 h-4 text-emerald-800" />
-              <span>Google দিয়ে লগইন করুন (অর্ডার করতে)</span>
+              <LogIn className="w-3.5 h-3.5 text-emerald-700" />
+              <span>
+                {settings.requireCustomerLogin !== false
+                  ? t('লগইন (নাম ও নম্বর / Google)', 'Sign in (Phone / Google)')
+                  : t('অ্যাকাউন্ট / লগইন', 'Account / Login')}
+              </span>
             </button>
           )}
 

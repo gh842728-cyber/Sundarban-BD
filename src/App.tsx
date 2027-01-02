@@ -220,6 +220,7 @@ function MarketplaceMain() {
     isLoading,
     isAdmin,
     customerUser,
+    isCustomerLoggedIn,
     openLoginModal,
     luckyCoupon,
     myLuckyClaim,
@@ -550,7 +551,7 @@ function MarketplaceMain() {
       setDirectOrderInitialColor(selectedColor);
       setDirectOrderOpen(true);
     };
-    if (settings.requireCustomerLogin !== false && !customerUser && !isAdmin) {
+    if (settings.requireCustomerLogin !== false && !isCustomerLoggedIn && !isAdmin) {
       openLoginModal(openOrder);
       return;
     }
@@ -566,7 +567,7 @@ function MarketplaceMain() {
       setDirectOrderInitialColor(undefined);
       setDirectOrderOpen(true);
     };
-    if (settings.requireCustomerLogin !== false && !customerUser && !isAdmin) {
+    if (settings.requireCustomerLogin !== false && !isCustomerLoggedIn && !isAdmin) {
       openLoginModal(openCartCheckout);
       return;
     }
@@ -802,6 +803,7 @@ function MarketplaceMain() {
                       setSelectedOfferId(id || null);
                       setOfferPageOpen(true);
                     }}
+                    onViewProduct={(prod) => setSelectedProductForDetails(prod)}
                   />
                 ) : (
                   <HeroBanner

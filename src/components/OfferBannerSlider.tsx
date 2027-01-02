@@ -2,17 +2,20 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useActiveStoreTheme } from '../utils/storeTheme';
+import { Product } from '../types';
 
 interface OfferBannerSliderProps {
   onOpenOfferPage: (linkedOfferId?: string | null) => void;
+  onViewProduct?: (product: Product) => void;
   embedded?: boolean;
 }
 
 export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
   onOpenOfferPage,
+  onViewProduct,
   embedded = false,
 }) => {
-  const { offerBanners, offers, settings, setSelectedCategory } = useStore();
+  const { offerBanners, offers, products, services, settings, setSelectedCategory } = useStore();
   const storeTheme = useActiveStoreTheme();
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
@@ -47,21 +50,43 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
   }
 
   const handleBannerClick = (banner: (typeof activeBanners)[number]) => {
+    // 1. Linked Service or Services Section
+    if (banner.linkedServiceId) {
+      document.getElementById('services-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    // 2. Linked Combo / Offer
     if (banner.linkedOfferId) {
       onOpenOfferPage(banner.linkedOfferId);
       return;
     }
-    const anyActiveOffer = offers.some((o) => o.active);
-    if (anyActiveOffer) {
-      onOpenOfferPage(null);
+
+    // 3. Linked Specific Product(s)
+    if (Array.isArray(banner.productIds) && banner.productIds.length > 0) {
+      const targetProd = products.find((p) => p.id === banner.productIds![0] && !p.isHidden);
+      if (targetProd && onViewProduct) {
+        onViewProduct(targetProd);
+        return;
+      }
+      document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
+
+    // 4. Target Category
     if (banner.targetCategory) {
       setSelectedCategory(banner.targetCategory);
       document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
-    onOpenOfferPage(null);
+
+    // 5. Fallback: active offers page or products section
+    const anyActiveOffer = offers.some((o) => o.active);
+    if (anyActiveOffer) {
+      onOpenOfferPage(null);
+      return;
+    }
+    document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
@@ -147,7 +172,19 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
                   <span
                     className={`inline-block px-2 py-0.5 rounded ${storeTheme.config.badgeBg} font-black text-[10px] shrink-0`}
                   >
-                    {storeTheme.isFestivalActive ? storeTheme.festivalLabel : 'অফার চলছে'}
+                    {current.badgeText
+                      ? current.badgeText
+                      : current.linkedServiceId
+                      ? services.find((sv) => sv.id === current.linkedServiceId)?.title
+                        ? 'বিশেষ সার্ভিস'
+                        : 'সার্ভিসসমূহ'
+                      : current.linkedOfferId
+                      ? 'কম্বো অফার'
+                      : current.productIds && current.productIds.length > 0
+                      ? 'বিশেষ পণ্য'
+                      : storeTheme.isFestivalActive
+                      ? storeTheme.festivalLabel
+                      : 'অফার চলছে'}
                   </span>
                   {current.title && (
                     <h2 className="text-xs sm:text-sm font-black text-white truncate">

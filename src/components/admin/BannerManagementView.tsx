@@ -13,6 +13,9 @@ import {
   EyeOff,
   Tag,
   Sparkles,
+  Package,
+  Briefcase,
+  Layers,
 } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { OfferBanner } from '../../types';
@@ -27,6 +30,7 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
     offerBanners,
     offers,
     products,
+    services,
     categories,
     settings,
     addOfferBanner,
@@ -35,15 +39,28 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
     updateSettings,
   } = useStore();
 
+  type LinkType = 'offer' | 'product' | 'service' | 'category';
+  const DEFAULT_CTA_BY_TYPE: Record<LinkType, string> = {
+    offer: 'কম্বো দেখুন',
+    product: 'পণ্যটি দেখুন',
+    service: 'সার্ভিস দেখুন',
+    category: 'ক্যাটাগরি দেখুন',
+  };
+  const ALL_DEFAULT_CTAS = new Set(['অফার দেখুন', ...Object.values(DEFAULT_CTA_BY_TYPE)]);
+
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [showGalleryPicker, setShowGalleryPicker] = useState(false);
 
   const [title, setTitle] = useState('');
   const [subtitle, setSubtitle] = useState('');
-  const [ctaText, setCtaText] = useState('অফার দেখুন');
+  const [badgeText, setBadgeText] = useState('');
+  const [ctaText, setCtaText] = useState('কম্বো দেখুন');
   const [imageUrl, setImageUrl] = useState('');
+  const [linkType, setLinkType] = useState<LinkType>('offer');
   const [linkedOfferId, setLinkedOfferId] = useState('');
+  const [linkedProductId, setLinkedProductId] = useState('');
+  const [linkedServiceId, setLinkedServiceId] = useState('__all__');
   const [targetCategory, setTargetCategory] = useState('');
   const [sortOrder, setSortOrder] = useState('1');
   const [autoSlideSec, setAutoSlideSec] = useState('5');
@@ -61,9 +78,9 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
     [offerBanners]
   );
 
-  // Build reusable photo gallery from existing products & offers
+  // Build reusable photo gallery from existing offers, products & services
   const galleryPhotos = useMemo(() => {
-    const items: { label: string; url: string; source: string }[] = [];
+    const items: { label: string; url: string; source: 'অফার' | 'পণ্য' | 'সার্ভিস' }[] = [];
     const seen = new Set<string>();
     for (const o of offers || []) {
       if (o.imageUrl && !seen.has(o.imageUrl)) {
@@ -78,16 +95,68 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
         items.push({ label: p.nameBn, url: img, source: 'পণ্য' });
       }
     }
-    return items.slice(0, 36);
-  }, [products, offers]);
+    for (const s of services || []) {
+      const img = s.images?.[0];
+      if (img && !seen.has(img)) {
+        seen.add(img);
+        items.push({ label: s.title, url: img, source: 'সার্ভিস' });
+      }
+    }
+    return items.slice(0, 48);
+  }, [products, offers, services]);
+
+  const handleSelectLinkType = (nextType: LinkType) => {
+    setLinkType(nextType);
+    if (!ctaText.trim() || ALL_DEFAULT_CTAS.has(ctaText.trim())) {
+      setCtaText(DEFAULT_CTA_BY_TYPE[nextType]);
+    }
+    if (nextType === 'service' && !linkedServiceId) {
+      setLinkedServiceId('__all__');
+    }
+  };
+
+  const handleAutoFillFromTarget = () => {
+    if (linkType === 'offer' && linkedOfferId) {
+      const offer = (offers || []).find((o) => o.id === linkedOfferId);
+      if (offer) {
+        setTitle(offer.title || '');
+        if (offer.description) setSubtitle(offer.description.slice(0, 120));
+        if (offer.imageUrl) setImageUrl(offer.imageUrl);
+        onNotify('✓ কম্বো/অফারের ছবি ও শিরোনাম বসানো হয়েছে!');
+      }
+    } else if (linkType === 'product' && linkedProductId) {
+      const prod = (products || []).find((p) => p.id === linkedProductId);
+      if (prod) {
+        setTitle(prod.nameBn || '');
+        const priceLabel = prod.customPriceLabel?.trim()
+          ? prod.customPriceLabel.trim()
+          : `মাত্র ৳${prod.salePrice || prod.regularPrice}`;
+        setSubtitle(`${priceLabel} — এখনই অর্ডার করুন!`);
+        if (prod.images?.[0]) setImageUrl(prod.images[0]);
+        onNotify('✓ পণ্যের ছবি, দাম ও নাম বসানো হয়েছে!');
+      }
+    } else if (linkType === 'service' && linkedServiceId && linkedServiceId !== '__all__') {
+      const svc = (services || []).find((s) => s.id === linkedServiceId);
+      if (svc) {
+        setTitle(svc.title || '');
+        setSubtitle((svc.priceNote || svc.description || '').slice(0, 120));
+        if (svc.images?.[0]) setImageUrl(svc.images[0]);
+        onNotify('✓ সার্ভিসের ছবি ও শিরোনাম বসানো হয়েছে!');
+      }
+    }
+  };
 
   const resetForm = () => {
     setEditingId(null);
     setTitle('');
     setSubtitle('');
-    setCtaText('অফার দেখুন');
+    setBadgeText('');
+    setCtaText('কম্বো দেখুন');
     setImageUrl('');
+    setLinkType('offer');
     setLinkedOfferId('');
+    setLinkedProductId('');
+    setLinkedServiceId('__all__');
     setTargetCategory('');
     setSortOrder(String(sortedBanners.length + 1));
     setAutoSlideSec('5');
@@ -104,10 +173,42 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
     setEditingId(banner.id);
     setTitle(banner.title || '');
     setSubtitle(banner.subtitle || '');
+    setBadgeText(banner.badgeText || '');
     setCtaText(banner.ctaText || 'অফার দেখুন');
     setImageUrl(banner.imageUrl || '');
-    setLinkedOfferId(banner.linkedOfferId || '');
-    setTargetCategory(banner.targetCategory || '');
+
+    if (banner.linkedServiceId) {
+      setLinkType('service');
+      setLinkedServiceId(banner.linkedServiceId);
+      setLinkedOfferId('');
+      setLinkedProductId('');
+      setTargetCategory('');
+    } else if (banner.linkedOfferId) {
+      setLinkType('offer');
+      setLinkedOfferId(banner.linkedOfferId);
+      setLinkedProductId('');
+      setLinkedServiceId('__all__');
+      setTargetCategory('');
+    } else if (banner.productIds?.length) {
+      setLinkType('product');
+      setLinkedProductId(banner.productIds[0] || '');
+      setLinkedOfferId('');
+      setLinkedServiceId('__all__');
+      setTargetCategory('');
+    } else if (banner.targetCategory) {
+      setLinkType('category');
+      setTargetCategory(banner.targetCategory);
+      setLinkedOfferId('');
+      setLinkedProductId('');
+      setLinkedServiceId('__all__');
+    } else {
+      setLinkType('offer');
+      setLinkedOfferId('');
+      setLinkedProductId('');
+      setLinkedServiceId('__all__');
+      setTargetCategory('');
+    }
+
     setSortOrder(String(banner.sortOrder ?? 1));
     setAutoSlideSec(String(banner.autoSlideSec ?? 5));
     setActive(banner.active !== false);
@@ -137,15 +238,27 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
       return;
     }
 
+    if (linkType === 'product' && !linkedProductId) {
+      onNotify('ত্রুটি: ব্যানারে যুক্ত করার জন্য একটি নির্দিষ্ট পণ্য বাছাই করুন', 'error');
+      return;
+    }
+    if (linkType === 'category' && !targetCategory) {
+      onNotify('ত্রুটি: ব্যানারে যুক্ত করার জন্য একটি ক্যাটাগরি বাছাই করুন', 'error');
+      return;
+    }
+
     try {
       setIsSaving(true);
       const payload: Partial<OfferBanner> = {
         title: title.trim() || 'বিশেষ অফার',
         subtitle: subtitle.trim(),
-        ctaText: ctaText.trim() || 'অফার দেখুন',
+        badgeText: badgeText.trim(),
+        ctaText: ctaText.trim() || DEFAULT_CTA_BY_TYPE[linkType],
         imageUrl: imageUrl.trim(),
-        linkedOfferId: linkedOfferId || '',
-        targetCategory: targetCategory || '',
+        linkedOfferId: linkType === 'offer' ? linkedOfferId : '',
+        linkedServiceId: linkType === 'service' ? (linkedServiceId || '__all__') : '',
+        productIds: linkType === 'product' && linkedProductId ? [linkedProductId] : [],
+        targetCategory: linkType === 'category' ? targetCategory : '',
         sortOrder: Number(sortOrder) || 1,
         autoSlideSec: Math.max(2, Number(autoSlideSec) || 5),
         active,
@@ -222,7 +335,7 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
             <span>ব্যানার ম্যানেজমেন্ট (Banner Management)</span>
           </h3>
           <p className="text-xs text-gray-500 mt-0.5">
-            ব্যানার আপলোড, পণ্য/অফারের ছবি ব্যবহার, ক্রম সাজানো ও স্লাইড সময় নিয়ন্ত্রণ করুন। ক্লিক করলে কাস্টমার অফার পেজে যাবে।
+            ব্যানারে কম্বো/অফার, নির্দিষ্ট পণ্য, সার্ভিস বা ক্যাটাগরি যুক্ত করুন। কাস্টমার ক্লিক করলে সরাসরি সেই পাতা/পপআপে চলে যাবে।
           </p>
         </div>
 
@@ -301,16 +414,16 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
                 className="px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer text-xs"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-                <span>পণ্য/অফার থেকে ছবি নিন ({galleryPhotos.length})</span>
+                <span>কম্বো/পণ্য/সার্ভিসের ছবি ({galleryPhotos.length})</span>
               </button>
             </div>
 
             {showGalleryPicker && (
               <div className="bg-slate-50 border border-gray-200 rounded-xl p-3 space-y-2">
                 <p className="text-[11px] font-bold text-gray-600">
-                  যেকোনো একটি ছবিতে ক্লিক করলে ব্যানারে যুক্ত হবে:
+                  কম্বো, পণ্য বা সার্ভিসের যেকোনো ছবিতে ক্লিক করলে ব্যানারে যুক্ত হবে:
                 </p>
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-48 overflow-y-auto">
+                <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-52 overflow-y-auto">
                   {galleryPhotos.map((item, idx) => (
                     <button
                       key={idx}
@@ -319,7 +432,7 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
                         setImageUrl(item.url);
                         setShowGalleryPicker(false);
                       }}
-                      className={`group rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
+                      className={`group relative rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
                         imageUrl === item.url
                           ? 'border-emerald-600 ring-2 ring-emerald-500'
                           : 'border-gray-200 hover:border-emerald-400'
@@ -330,6 +443,17 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
                         alt={item.label}
                         className="w-full aspect-square object-cover"
                       />
+                      <span
+                        className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[8px] font-black text-white ${
+                          item.source === 'অফার'
+                            ? 'bg-rose-600'
+                            : item.source === 'সার্ভিস'
+                            ? 'bg-teal-600'
+                            : 'bg-emerald-700'
+                        }`}
+                      >
+                        {item.source}
+                      </span>
                       <span className="block px-1 py-0.5 text-[9px] font-bold truncate bg-white text-gray-700">
                         {item.label}
                       </span>
@@ -369,51 +493,153 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
             </div>
           </div>
 
-          <div>
-            <label className="block font-semibold text-gray-700 mb-1 text-xs">সংক্ষিপ্ত বিবরণ (Subtitle)</label>
-            <input
-              type="text"
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
-              placeholder="ক্লিক করে সকল অফার দেখে নিন..."
-              className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block font-semibold text-gray-700 mb-1 text-xs">
-                ক্লিক করলে যে অফার খুলবে (Offer Link)
-              </label>
-              <select
-                value={linkedOfferId}
-                onChange={(e) => setLinkedOfferId(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs bg-white font-semibold"
-              >
-                <option value="">সকল চালু থাকা অফার পেজ</option>
-                {(offers || []).map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.title} {o.active ? '(চালু)' : '(বন্ধ)'}
-                  </option>
-                ))}
-              </select>
+          {/* 4-Way Target Selector */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+            <label className="block font-extrabold text-gray-800 text-xs">
+              ব্যানারে কী যুক্ত করবেন? (ক্লিক করলে যেখানে যাবে)
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {([
+                { key: 'offer', label: 'কম্বো / অফার', icon: Tag, activeClass: 'bg-rose-600 text-white border-rose-700' },
+                { key: 'product', label: 'নির্দিষ্ট পণ্য', icon: Package, activeClass: 'bg-emerald-700 text-white border-emerald-800' },
+                { key: 'service', label: 'সার্ভিস', icon: Briefcase, activeClass: 'bg-teal-600 text-white border-teal-700' },
+                { key: 'category', label: 'ক্যাটাগরি', icon: Layers, activeClass: 'bg-blue-600 text-white border-blue-700' },
+              ] as const).map(({ key, label, icon: Icon, activeClass }) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSelectLinkType(key)}
+                  className={`px-2.5 py-2 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    linkType === key
+                      ? activeClass
+                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
-            <div>
-              <label className="block font-semibold text-gray-700 mb-1 text-xs">
-                বিকল্প ক্যাটাগরি (ঐচ্ছিক)
-              </label>
+
+            {linkType === 'offer' && (
+              <div className="space-y-1.5">
+                <select
+                  value={linkedOfferId}
+                  onChange={(e) => setLinkedOfferId(e.target.value)}
+                  className="w-full px-3 py-2 border border-rose-300 rounded-xl text-xs bg-white font-semibold"
+                >
+                  <option value="">সকল চালু থাকা কম্বো/অফার পেজ</option>
+                  {(offers || []).map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.title} {o.active ? '(চালু)' : '(বন্ধ)'}
+                    </option>
+                  ))}
+                </select>
+                {linkedOfferId && (
+                  <button
+                    type="button"
+                    onClick={handleAutoFillFromTarget}
+                    className="text-[11px] font-bold text-rose-700 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>এই কম্বো/অফারের ছবি ও নাম ব্যানারে অটো-বসান</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {linkType === 'product' && (
+              <div className="space-y-1.5">
+                <select
+                  value={linkedProductId}
+                  onChange={(e) => setLinkedProductId(e.target.value)}
+                  className="w-full px-3 py-2 border border-emerald-300 rounded-xl text-xs bg-white font-semibold"
+                >
+                  <option value="">— একটি পণ্য বাছাই করুন —</option>
+                  {(products || []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nameBn} — {p.customPriceLabel?.trim() || `৳${p.salePrice || p.regularPrice}`}
+                    </option>
+                  ))}
+                </select>
+                {linkedProductId && (
+                  <button
+                    type="button"
+                    onClick={handleAutoFillFromTarget}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>এই পণ্যের ছবি, দাম ও নাম ব্যানারে অটো-বসান</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {linkType === 'service' && (
+              <div className="space-y-1.5">
+                <select
+                  value={linkedServiceId}
+                  onChange={(e) => setLinkedServiceId(e.target.value)}
+                  className="w-full px-3 py-2 border border-teal-300 rounded-xl text-xs bg-white font-semibold"
+                >
+                  <option value="__all__">সব সার্ভিসসমূহ সেকশন</option>
+                  {(services || []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title} {s.active ? '(চালু)' : '(বন্ধ)'}
+                    </option>
+                  ))}
+                </select>
+                {linkedServiceId && linkedServiceId !== '__all__' && (
+                  <button
+                    type="button"
+                    onClick={handleAutoFillFromTarget}
+                    className="text-[11px] font-bold text-teal-700 hover:underline flex items-center gap-1 cursor-pointer"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>এই সার্ভিসের ছবি ও শিরোনাম ব্যানারে অটো-বসান</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {linkType === 'category' && (
               <select
                 value={targetCategory}
                 onChange={(e) => setTargetCategory(e.target.value)}
-                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs bg-white"
+                className="w-full px-3 py-2 border border-blue-300 rounded-xl text-xs bg-white font-semibold"
               >
-                <option value="">কোনোটি নয়</option>
+                <option value="">— একটি ক্যাটাগরি বাছাই করুন —</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.nameBn}>
                     {c.nameBn}
                   </option>
                 ))}
               </select>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">
+                ব্যানার ব্যাজ লেখা (ঐচ্ছিক, যেমন: কম্বো প্যাক / হট ডিল)
+              </label>
+              <input
+                type="text"
+                value={badgeText}
+                onChange={(e) => setBadgeText(e.target.value)}
+                placeholder="ফাঁকা রাখলে নিজে থেকেই দেখাবে"
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1 text-xs">সংক্ষিপ্ত বিবরণ (Subtitle)</label>
+              <input
+                type="text"
+                value={subtitle}
+                onChange={(e) => setSubtitle(e.target.value)}
+                placeholder="ক্লিক করে বিস্তারিত দেখে নিন..."
+                className="w-full px-3 py-2 border border-gray-300 rounded-xl text-xs"
+              />
             </div>
           </div>
 
@@ -494,7 +720,17 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
         ) : (
           <div className="space-y-2.5">
             {sortedBanners.map((banner, idx) => {
-              const linkedOffer = (offers || []).find((o) => o.id === banner.linkedOfferId);
+              const linkedOffer = banner.linkedOfferId
+                ? (offers || []).find((o) => o.id === banner.linkedOfferId)
+                : undefined;
+              const linkedProduct = banner.productIds?.[0]
+                ? (products || []).find((p) => p.id === banner.productIds?.[0])
+                : undefined;
+              const linkedService =
+                banner.linkedServiceId && banner.linkedServiceId !== '__all__'
+                  ? (services || []).find((s) => s.id === banner.linkedServiceId)
+                  : undefined;
+
               return (
                 <div
                   key={banner.id}
@@ -522,10 +758,28 @@ export const BannerManagementView: React.FC<BannerManagementViewProps> = ({ onNo
                       )}
                       <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-gray-600">
                         <span>স্লাইড: {banner.autoSlideSec || 5}s</span>
-                        {linkedOffer && (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">
+                        {banner.linkedServiceId && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200 font-bold">
+                            <Briefcase className="w-2.5 h-2.5" />
+                            {linkedService ? linkedService.title : 'সব সার্ভিসসমূহ'}
+                          </span>
+                        )}
+                        {!banner.linkedServiceId && linkedOffer && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold">
                             <Tag className="w-2.5 h-2.5" />
                             {linkedOffer.title}
+                          </span>
+                        )}
+                        {!banner.linkedServiceId && !linkedOffer && linkedProduct && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold">
+                            <Package className="w-2.5 h-2.5" />
+                            {linkedProduct.nameBn}
+                          </span>
+                        )}
+                        {!banner.linkedServiceId && !linkedOffer && !linkedProduct && banner.targetCategory && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 font-bold">
+                            <Layers className="w-2.5 h-2.5" />
+                            {banner.targetCategory}
                           </span>
                         )}
                       </div>

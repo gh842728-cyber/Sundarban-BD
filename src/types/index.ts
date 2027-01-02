@@ -378,6 +378,7 @@ export interface OfferBanner {
   ctaText?: string;
   imageUrl: string;
   linkedOfferId?: string;
+  linkedServiceId?: string;
   targetCategory?: string;
   productIds?: string[];
   active: boolean;

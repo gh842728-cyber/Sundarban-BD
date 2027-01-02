@@ -49,6 +49,23 @@ import {
 import { playOrderAlertSound, showBrowserNotification } from '../utils/notificationSound';
 import { cleanBdPhoneNumber } from '../utils/phoneUtils';
 
+export interface PhoneCustomerSession {
+  uid: string;
+  displayName: string;
+  phone: string;
+  method: 'phone';
+  token: string;
+}
+
+export interface CustomerProfile {
+  uid: string;
+  displayName: string;
+  email?: string;
+  phone?: string;
+  photoURL?: string;
+  method: 'google' | 'phone';
+}
+
 interface StoreContextType {
   products: Product[];
   categories: Category[];
@@ -62,11 +79,16 @@ interface StoreContextType {
   services: ServiceItem[];
   notifications: AdminNotification[];
   customerUser: FirebaseUser | null;
+  phoneCustomer: PhoneCustomerSession | null;
+  activeCustomerProfile: CustomerProfile | null;
+  isCustomerLoggedIn: boolean;
   customerAuthLoading: boolean;
   loginModalOpen: boolean;
   openLoginModal: (onSuccess?: () => void) => void;
   closeLoginModal: () => void;
   signInCustomerWithGoogle: () => Promise<FirebaseUser>;
+  signInCustomerWithPhone: (name: string, phone: string) => Promise<PhoneCustomerSession>;
+  getCustomerAuthToken: () => Promise<string>;
   signOutCustomer: () => Promise<void>;
   unreadNotificationCount: number;
   connectionStatus: 'live' | 'reconnecting' | 'offline';
@@ -343,6 +365,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [customerUser, setCustomerUser] = useState<FirebaseUser | null>(null);
+  const [phoneCustomer, setPhoneCustomer] = useState<PhoneCustomerSession | null>(() => {
+    try {
+      const saved = localStorage.getItem('sundarban_phone_customer_v1');
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      if (parsed && parsed.token && parsed.phone && parsed.displayName && parsed.uid) {
+        return parsed as PhoneCustomerSession;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
   const [customerAuthLoading, setCustomerAuthLoading] = useState(true);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const afterLoginCallbackRef = useRef<(() => void) | null>(null);
@@ -962,6 +997,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setLoginModalOpen(false);
   }, []);
 
+  const activeCustomerProfile = useMemo<CustomerProfile | null>(() => {
+    if (customerUser) {
+      return {
+        uid: customerUser.uid,
+        displayName: customerUser.displayName || customerUser.email?.split('@')[0] || 'ক্রেতা',
+        email: customerUser.email || undefined,
+        photoURL: customerUser.photoURL || undefined,
+        method: 'google',
+      };
+    }
+    if (phoneCustomer) {
+      return {
+        uid: phoneCustomer.uid,
+        displayName: phoneCustomer.displayName,
+        phone: phoneCustomer.phone,
+        method: 'phone',
+      };
+    }
+    return null;
+  }, [customerUser, phoneCustomer]);
+
+  const isCustomerLoggedIn = Boolean(customerUser || phoneCustomer);
+
+  const getCustomerAuthToken = useCallback(async (): Promise<string> => {
+    if (customerUser) {
+      const idTok = await customerUser.getIdToken().catch(() => '');
+      if (idTok) return idTok;
+    }
+    if (phoneCustomer?.token) {
+      return phoneCustomer.token;
+    }
+    return '';
+  }, [customerUser, phoneCustomer]);
+
   const signInCustomerWithGoogle = useCallback(async (): Promise<FirebaseUser> => {
     const cred = await signInWithPopup(firebaseAuth, googleProvider);
     setCustomerUser(cred.user);
@@ -974,10 +1043,53 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return cred.user;
   }, []);
 
+  const signInCustomerWithPhone = useCallback(
+    async (name: string, phone: string): Promise<PhoneCustomerSession> => {
+      const res = await fetch('/api/customer/phone-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, phone }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.token || !data?.user) {
+        throw new Error(data?.error || 'নাম ও মোবাইল নম্বর দিয়ে লগইন করা যায়নি।');
+      }
+      const session: PhoneCustomerSession = {
+        uid: String(data.user.uid),
+        displayName: String(data.user.displayName),
+        phone: String(data.user.phone),
+        method: 'phone',
+        token: String(data.token),
+      };
+      setPhoneCustomer(session);
+      try {
+        localStorage.setItem('sundarban_phone_customer_v1', JSON.stringify(session));
+      } catch {
+        // ignore storage quota errors
+      }
+      setLoginModalOpen(false);
+      const cb = afterLoginCallbackRef.current;
+      afterLoginCallbackRef.current = null;
+      if (cb) {
+        setTimeout(() => cb(), 80);
+      }
+      return session;
+    },
+    []
+  );
+
   const signOutCustomer = useCallback(async (): Promise<void> => {
-    await signOut(firebaseAuth);
+    if (customerUser) {
+      await signOut(firebaseAuth).catch(() => {});
+    }
     setCustomerUser(null);
-  }, []);
+    setPhoneCustomer(null);
+    try {
+      localStorage.removeItem('sundarban_phone_customer_v1');
+    } catch {
+      // ignore
+    }
+  }, [customerUser]);
 
   // Live Cloud Firestore Real-Time Sync across all phones & devices (Products, Orders, Reviews, Settings, Categories, Messages, FAQ, Sellers, Lucky Coupon)
   useEffect(() => {
@@ -2107,8 +2219,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     orderData: Partial<Order> & { luckyClaimToken?: string }
   ): Promise<Order> => {
     const mustLogin = settings.requireCustomerLogin !== false;
-    if (mustLogin && !customerUser && !adminToken) {
-      throw new Error('অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।');
+    if (mustLogin && !customerUser && !phoneCustomer && !adminToken) {
+      throw new Error('অর্ডার করতে অনুগ্রহ করে নাম ও মোবাইল নম্বর অথবা Google দিয়ে লগইন করুন।');
     }
 
     if (inFlightSubmitRef.current) {
@@ -2117,7 +2229,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     inFlightSubmitRef.current = true;
 
     try {
-      const customerIdToken = customerUser ? await customerUser.getIdToken().catch(() => '') : '';
+      const customerIdToken = await getCustomerAuthToken();
       const { luckyClaimToken, ...publicFields } = orderData;
       const sequence = Math.floor(1000 + Math.random() * 9000);
       const orderId = publicFields.id || `SB${Date.now().toString().slice(-4)}${sequence.toString().slice(-2)}`;
@@ -3072,11 +3184,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         services,
         notifications,
         customerUser,
+        phoneCustomer,
+        activeCustomerProfile,
+        isCustomerLoggedIn,
         customerAuthLoading,
         loginModalOpen,
         openLoginModal,
         closeLoginModal,
         signInCustomerWithGoogle,
+        signInCustomerWithPhone,
+        getCustomerAuthToken,
         signOutCustomer,
         unreadNotificationCount,
         connectionStatus,

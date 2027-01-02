@@ -2606,11 +2606,94 @@ async function startServer() {
     res.json(db.orders);
   });
 
+  const CUSTOMER_SECRET_FILE = path.join(DATA_DIR, '.customer_session_secret');
+  const getCustomerSessionSecret = (): string => {
+    const envSecret = String(process.env.CUSTOMER_SESSION_SECRET || '').trim();
+    if (envSecret.length >= 16) return envSecret;
+    try {
+      if (fs.existsSync(CUSTOMER_SECRET_FILE)) {
+        const stored = fs.readFileSync(CUSTOMER_SECRET_FILE, 'utf-8').trim();
+        if (stored.length >= 32) return stored;
+      }
+      const generated = crypto.randomBytes(32).toString('hex');
+      fs.writeFileSync(CUSTOMER_SECRET_FILE, generated, { mode: 0o600 });
+      return generated;
+    } catch {
+      return crypto.createHash('sha256').update(DB_FILE).digest('hex');
+    }
+  };
+  const CUSTOMER_SESSION_SECRET = getCustomerSessionSecret();
+
+  const normalizeBdPhoneForAuth = (raw: string): string => {
+    const bnDigits = '০১২৩৪৫৬৭৮৯';
+    const ascii = String(raw || '').replace(/[০-৯]/g, (d) => String(bnDigits.indexOf(d)));
+    let digits = ascii.replace(/\D/g, '');
+    if (digits.startsWith('8801') && digits.length === 13) {
+      digits = digits.slice(2);
+    } else if (digits.length === 10 && digits.startsWith('1')) {
+      digits = `0${digits}`;
+    }
+    return digits;
+  };
+
+  const createPhoneCustomerToken = (name: string, phone: string): string => {
+    const now = Date.now();
+    const payload = {
+      m: 'phone',
+      uid: `phone:${phone}`,
+      name,
+      phone,
+      iat: now,
+      exp: now + 30 * 24 * 60 * 60 * 1000, // 30 days
+    };
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+    const sig = crypto
+      .createHmac('sha256', CUSTOMER_SESSION_SECRET)
+      .update(encoded)
+      .digest('base64url');
+    return `sb_phone.${encoded}.${sig}`;
+  };
+
+  const verifyPhoneCustomerToken = (
+    token?: string | null
+  ): { uid: string; name: string; phone: string; method: 'phone' } | null => {
+    const raw = String(token || '').trim();
+    if (!raw.startsWith('sb_phone.')) return null;
+    const parts = raw.split('.');
+    if (parts.length !== 3) return null;
+    const [, encoded, sig] = parts;
+    if (!encoded || !sig) return null;
+    try {
+      const expected = crypto
+        .createHmac('sha256', CUSTOMER_SESSION_SECRET)
+        .update(encoded)
+        .digest('base64url');
+      const sigBuf = Buffer.from(sig, 'utf-8');
+      const expBuf = Buffer.from(expected, 'utf-8');
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return null;
+      }
+      const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf-8'));
+      if (!data || data.m !== 'phone' || !data.phone || !data.name || !data.exp) return null;
+      if (Date.now() > Number(data.exp)) return null;
+      const phone = normalizeBdPhoneForAuth(String(data.phone));
+      if (!/^01[3-9]\d{8}$/.test(phone)) return null;
+      return {
+        uid: `phone:${phone}`,
+        name: String(data.name).trim().slice(0, 80),
+        phone,
+        method: 'phone',
+      };
+    } catch {
+      return null;
+    }
+  };
+
   const verifyCustomerFirebaseIdToken = async (
     idToken?: string | null
-  ): Promise<{ uid: string; email?: string; name?: string } | null> => {
+  ): Promise<{ uid: string; email?: string; name?: string; method: 'google' } | null> => {
     const token = String(idToken || '').trim();
-    if (!token || token.length < 40 || token.length > 4096) return null;
+    if (!token || token.length < 40 || token.length > 4096 || token.startsWith('sb_phone.')) return null;
     try {
       const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
       const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
@@ -2632,28 +2715,66 @@ async function startServer() {
         uid: String(u.localId),
         email: u.email ? String(u.email) : undefined,
         name: u.displayName ? String(u.displayName) : undefined,
+        method: 'google',
       };
     } catch {
       return null;
     }
   };
 
-  // Authenticated customer order history (strictly scoped to verified Firebase ID token)
+  const verifyCustomerToken = async (
+    token?: string | null
+  ): Promise<{ uid: string; email?: string; name?: string; phone?: string; method: 'google' | 'phone' } | null> => {
+    const raw = String(token || '').trim();
+    if (!raw) return null;
+    if (raw.startsWith('sb_phone.')) {
+      return verifyPhoneCustomerToken(raw);
+    }
+    return verifyCustomerFirebaseIdToken(raw);
+  };
+
+  // Customer Login via Name + BD Mobile Number (fast, works smoothly in Messenger/Facebook browsers too)
+  app.post('/api/customer/phone-login', (req: Request, res: Response) => {
+    const nameRaw = String(req.body?.name || '').trim().replace(/\s+/g, ' ');
+    const phone = normalizeBdPhoneForAuth(String(req.body?.phone || ''));
+    if (nameRaw.length < 2 || nameRaw.length > 80) {
+      return res.status(400).json({ error: 'অনুগ্রহ করে আপনার সঠিক নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    }
+    if (!/^01[3-9]\d{8}$/.test(phone)) {
+      return res.status(400).json({ error: 'অনুগ্রহ করে সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
+    }
+    const token = createPhoneCustomerToken(nameRaw, phone);
+    return res.json({
+      token,
+      user: {
+        uid: `phone:${phone}`,
+        displayName: nameRaw,
+        phone,
+        method: 'phone',
+      },
+    });
+  });
+
+  // Authenticated customer order history (scoped to verified Google ID token OR signed Phone session token)
   app.get('/api/customer/orders', async (req: Request, res: Response) => {
     const customerToken = String(req.headers['x-customer-token'] || '').trim();
-    const verified = await verifyCustomerFirebaseIdToken(customerToken);
+    const verified = await verifyCustomerToken(customerToken);
     if (!verified) {
       return res.status(401).json({
-        error: 'অর্ডার তালিকা দেখতে অনুগ্রহ করে Google দিয়ে লগইন করুন।',
+        error: 'অর্ডার তালিকা দেখতে অনুগ্রহ করে নাম ও নম্বর অথবা Google দিয়ে লগইন করুন।',
         requiresLogin: true,
       });
     }
     await ensureFreshFromFirestore();
     const verifiedEmailLower = verified.email ? verified.email.toLowerCase() : '';
+    const verifiedPhone = verified.phone ? normalizeBdPhoneForAuth(verified.phone) : '';
     const mine = (db.orders || [])
       .filter((o: any) => {
         if (o.customerUid && o.customerUid === verified.uid) return true;
         if (verifiedEmailLower && o.customerEmail && String(o.customerEmail).toLowerCase() === verifiedEmailLower) {
+          return true;
+        }
+        if (verifiedPhone && o.mobileNumber && normalizeBdPhoneForAuth(String(o.mobileNumber)) === verifiedPhone) {
           return true;
         }
         return false;
@@ -2698,8 +2819,7 @@ async function startServer() {
 
     // Always verify customer token if provided so order history tracks the owner even if login gating is off
     const customerTokenHeader = String(req.headers['x-customer-token'] || '').trim();
-    let verifiedCustomer: { uid: string; email?: string; name?: string } | null =
-      customerTokenHeader ? await verifyCustomerFirebaseIdToken(customerTokenHeader) : null;
+    const verifiedCustomer = customerTokenHeader ? await verifyCustomerToken(customerTokenHeader) : null;
 
     // Enforce customer login before ordering (browsing stays public!)
     const requireLogin = (db.settings as any)?.requireCustomerLogin !== false;
@@ -2708,7 +2828,7 @@ async function startServer() {
       const isAdminCaller = await verifyAdminSessionToken(adminBearer);
       if (!isAdminCaller && !verifiedCustomer) {
         return res.status(401).json({
-          error: 'অর্ডার করতে অনুগ্রহ করে আগে Google অ্যাকাউন্ট দিয়ে লগইন করুন।',
+          error: 'অর্ডার করতে অনুগ্রহ করে নাম ও মোবাইল নম্বর অথবা Google দিয়ে লগইন করুন।',
           requiresLogin: true,
         });
       }

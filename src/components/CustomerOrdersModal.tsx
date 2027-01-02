@@ -25,23 +25,23 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
   onClose,
   onTrackOrder,
 }) => {
-  const { customerUser, openLoginModal, settings } = useStore();
+  const { activeCustomerProfile, getCustomerAuthToken, openLoginModal, settings } = useStore();
   const { t, formatPrice, lang } = useLanguage();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const loadOrders = useCallback(async () => {
-    if (!customerUser) {
+    if (!activeCustomerProfile) {
       setOrders([]);
       return;
     }
     try {
       setLoading(true);
       setError('');
-      const idToken = await customerUser.getIdToken();
+      const token = await getCustomerAuthToken();
       const res = await fetch('/api/customer/orders', {
-        headers: { 'X-Customer-Token': idToken },
+        headers: { 'X-Customer-Token': token },
       });
       const data = await res.json();
       if (!res.ok) {
@@ -57,7 +57,7 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [customerUser, t]);
+  }, [activeCustomerProfile, getCustomerAuthToken, t]);
 
   useEffect(() => {
     if (isOpen) {
@@ -98,16 +98,21 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
               <h2 className="text-base font-black truncate">
                 {t('আমার অর্ডারসমূহ', 'My Orders')}
               </h2>
-              {customerUser && (
+              {activeCustomerProfile && (
                 <p className="text-[11px] text-emerald-200 truncate">
-                  {customerUser.displayName || customerUser.email}
+                  {activeCustomerProfile.displayName}
+                  {activeCustomerProfile.phone
+                    ? ` · ${activeCustomerProfile.phone}`
+                    : activeCustomerProfile.email
+                    ? ` · ${activeCustomerProfile.email}`
+                    : ''}
                 </p>
               )}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {customerUser && (
+            {activeCustomerProfile && (
               <button
                 type="button"
                 onClick={() => void loadOrders()}
@@ -131,7 +136,7 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-slate-50">
-          {!customerUser ? (
+          {!activeCustomerProfile ? (
             <div className="bg-white rounded-2xl border border-gray-200 p-8 text-center space-y-3">
               <LogIn className="w-8 h-8 text-emerald-700 mx-auto" />
               <h3 className="font-black text-gray-900">
@@ -139,8 +144,8 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
               </h3>
               <p className="text-xs text-gray-500 max-w-xs mx-auto">
                 {t(
-                  'নিরাপত্তার জন্য শুধুমাত্র আপনার Google অ্যাকাউন্ট দিয়ে করা অর্ডারগুলোই এখানে দেখা যাবে।',
-                  'For privacy, only orders placed with your Google account appear here.'
+                  'নিরাপত্তার জন্য শুধুমাত্র আপনার নাম ও নম্বর অথবা Google অ্যাকাউন্ট দিয়ে করা অর্ডারগুলোই এখানে দেখা যাবে।',
+                  'For privacy, only orders placed with your phone or Google account appear here.'
                 )}
               </p>
               <button
@@ -151,7 +156,7 @@ export const CustomerOrdersModal: React.FC<CustomerOrdersModalProps> = ({
                 }}
                 className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold cursor-pointer"
               >
-                {t('Google দিয়ে লগইন করুন', 'Sign in with Google')}
+                {t('লগইন করুন (নম্বর / Google)', 'Sign in (Phone / Google)')}
               </button>
             </div>
           ) : loading && orders.length === 0 ? (

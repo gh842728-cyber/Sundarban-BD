@@ -4944,7 +4944,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                         অর্ডার করতে কাস্টমার লগইন বাধ্যতামূলক
                       </span>
                       <span className="text-[11px] text-emerald-800 block mt-0.5">
-                        চালু থাকলে সবাই পণ্য দেখতে পারবে, কিন্তু অর্ডার করতে Google লগইন লাগবে।
+                        চালু থাকলে সবাই পণ্য দেখতে পারবে, কিন্তু অর্ডার করতে নাম ও মোবাইল নম্বর অথবা Google দিয়ে লগইন করতে হবে।
                       </span>
                     </div>
                     <label className="relative inline-flex items-center cursor-pointer shrink-0">
