@@ -5,6 +5,7 @@ import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { PWAInstallButton } from './common/PWAInstallButton';
 import { ShortcutDownloadButton } from './common/ShortcutDownloadButton';
+import { QrShareCard } from './common/QrShareCard';
 import { buildWhatsAppChatUrl, cleanBdPhoneNumber } from '../utils/phoneUtils';
 
 interface FooterProps {
@@ -14,6 +15,7 @@ interface FooterProps {
   onOpenAdmin: () => void;
   onOpenSeller: () => void;
   onOpenLegal: (title: string, content: string) => void;
+  onOpenShare?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -23,6 +25,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenAdmin,
   onOpenSeller,
   onOpenLegal,
+  onOpenShare,
 }) => {
   const { settings } = useStore();
   const { t } = useLanguage();
@@ -65,6 +68,9 @@ export const Footer: React.FC<FooterProps> = ({
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14 space-y-8">
         {/* Prominent App Download Card in Footer */}
         <PWAInstallButton variant="card" />
+
+        {/* Official QR Code Scanner & Sharing Card */}
+        <QrShareCard onOpenShare={onOpenShare} />
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           {/* Brand Col */}

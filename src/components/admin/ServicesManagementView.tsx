@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   PlusCircle,
   Edit,
@@ -60,6 +60,9 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
   const { services, settings, addService, updateService, deleteService, updateSettings } = useStore();
 
   const [sectionEnabled, setSectionEnabled] = useState(settings.servicesSection?.enabled !== false);
+  const [layoutMode, setLayoutMode] = useState<'compact' | 'banner' | 'full'>(
+    settings.servicesSection?.layoutMode || 'compact'
+  );
   const [sectionTitle, setSectionTitle] = useState(
     settings.servicesSection?.sectionTitle || 'আমাদের বিশেষ সার্ভিসসমূহ'
   );
@@ -68,6 +71,22 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
       'প্রয়োজনীয় সার্ভিস সম্পর্কে জানতে বা অর্ডার করতে সরাসরি হোয়াটসঅ্যাপ, কল অথবা ফেসবুকে যোগাযোগ করুন।'
   );
   const [savingSection, setSavingSection] = useState(false);
+
+  useEffect(() => {
+    setSectionEnabled(settings.servicesSection?.enabled !== false);
+    setLayoutMode(settings.servicesSection?.layoutMode || 'compact');
+    if (settings.servicesSection?.sectionTitle !== undefined) {
+      setSectionTitle(settings.servicesSection.sectionTitle);
+    }
+    if (settings.servicesSection?.sectionSubtitle !== undefined) {
+      setSectionSubtitle(settings.servicesSection.sectionSubtitle);
+    }
+  }, [
+    settings.servicesSection?.enabled,
+    settings.servicesSection?.layoutMode,
+    settings.servicesSection?.sectionTitle,
+    settings.servicesSection?.sectionSubtitle,
+  ]);
 
   // Service Form State
   const [showForm, setShowForm] = useState(false);
@@ -142,6 +161,7 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
       await updateSettings({
         servicesSection: {
           enabled: sectionEnabled,
+          layoutMode,
           sectionTitle: sectionTitle.trim() || 'আমাদের বিশেষ সার্ভিসসমূহ',
           sectionSubtitle: sectionSubtitle.trim(),
         },
@@ -277,31 +297,102 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
               কোডিং ছাড়াই যেকোনো সার্ভিস (যেমন: বই বিক্রি, কেক অর্ডার) যোগ করুন — সরাসরি WhatsApp, কল ও ফেসবুক বাটনসহ।
             </p>
           </div>
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-800 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={sectionEnabled}
-              onChange={async (e) => {
-                const next = e.target.checked;
-                setSectionEnabled(next);
-                try {
-                  await updateSettings({
-                    servicesSection: {
-                      enabled: next,
-                      sectionTitle: sectionTitle.trim() || 'আমাদের বিশেষ সার্ভিসসমূহ',
-                      sectionSubtitle: sectionSubtitle.trim(),
-                    },
-                  });
-                  onNotify(next ? 'সার্ভিস সেকশন ওয়েবসাইটে চালু হয়েছে!' : 'সার্ভিস সেকশন বন্ধ করা হয়েছে!');
-                } catch (err: any) {
-                  setSectionEnabled(!next);
-                  onNotify(err?.message || 'আপডেট করা যায়নি', 'error');
-                }
-              }}
-              className="w-4 h-4 accent-emerald-700"
-            />
-            <span>{sectionEnabled ? 'ওয়েবসাইটে চালু' : 'ওয়েবসাইটে বন্ধ'}</span>
-          </label>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={sectionEnabled}
+            disabled={savingSection}
+            onClick={async () => {
+              const next = !sectionEnabled;
+              setSectionEnabled(next);
+              try {
+                setSavingSection(true);
+                await updateSettings({
+                  servicesSection: {
+                    enabled: next,
+                    layoutMode,
+                    sectionTitle: sectionTitle.trim() || 'আমাদের বিশেষ সার্ভিসসমূহ',
+                    sectionSubtitle: sectionSubtitle.trim(),
+                  },
+                });
+                onNotify(next ? 'সার্ভিস সেকশন ওয়েবসাইটে চালু হয়েছে!' : 'সার্ভিস সেকশন বন্ধ করা হয়েছে!');
+              } catch (err: any) {
+                setSectionEnabled(!next);
+                onNotify(err?.message || 'আপডেট করা যায়নি', 'error');
+              } finally {
+                setSavingSection(false);
+              }
+            }}
+            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-gray-50 border border-gray-200 cursor-pointer disabled:opacity-50"
+          >
+            <span className="text-xs font-black text-gray-800">
+              {sectionEnabled ? 'ওয়েবসাইটে চালু' : 'ওয়েবসাইটে বন্ধ'}
+            </span>
+            <span
+              className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                sectionEnabled ? 'bg-emerald-600' : 'bg-gray-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                  sectionEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </span>
+          </button>
+        </div>
+
+        {/* Layout Size Selector (Compact vs Full) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-gray-200 rounded-xl p-3">
+          <div>
+            <p className="text-xs font-black text-gray-800">সার্ভিস কার্ডের সাইজ</p>
+            <p className="text-[11px] text-gray-500">ছোট রাখলে মোবাইলে খুব সুন্দর সাজানো দেখাবে।</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['compact', 'banner', 'full'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                disabled={savingSection}
+                onClick={async () => {
+                  setLayoutMode(mode);
+                  try {
+                    setSavingSection(true);
+                    await updateSettings({
+                      servicesSection: {
+                        enabled: sectionEnabled,
+                        layoutMode: mode,
+                        sectionTitle: sectionTitle.trim() || 'আমাদের বিশেষ সার্ভিসসমূহ',
+                        sectionSubtitle: sectionSubtitle.trim(),
+                      },
+                    });
+                    onNotify(
+                      mode === 'compact'
+                        ? 'ছোট কার্ড (Compact) চালু হয়েছে!'
+                        : mode === 'banner'
+                        ? 'ব্যানার স্টাইল (Banner) চালু হয়েছে!'
+                        : 'বড় কার্ড (Full) চালু হয়েছে!'
+                    );
+                  } catch (err: any) {
+                    onNotify(err?.message || 'পরিবর্তন ব্যর্থ', 'error');
+                  } finally {
+                    setSavingSection(false);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                  layoutMode === mode
+                    ? 'bg-emerald-800 text-white shadow-2xs'
+                    : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-100'
+                }`}
+              >
+                {mode === 'compact'
+                  ? 'ছোট কার্ড'
+                  : mode === 'banner'
+                  ? 'ব্যানার স্টাইল'
+                  : 'বড় কার্ড'}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -627,11 +718,19 @@ export const ServicesManagementView: React.FC<ServicesManagementViewProps> = ({ 
                 </button>
                 <button
                   type="button"
+                  role="switch"
+                  aria-checked={svc.active !== false}
                   onClick={() => void handleToggleActive(svc)}
-                  className="p-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 cursor-pointer"
-                  title={svc.active !== false ? 'লুকান' : 'দেখান'}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer mr-1 ${
+                    svc.active !== false ? 'bg-emerald-600' : 'bg-gray-300'
+                  }`}
+                  title={svc.active !== false ? 'চালু আছে — বন্ধ করুন' : 'বন্ধ আছে — চালু করুন'}
                 >
-                  {svc.active !== false ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                      svc.active !== false ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
                 </button>
                 <button
                   type="button"

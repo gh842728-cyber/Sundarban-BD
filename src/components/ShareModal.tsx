@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Copy, Check, Share2, Facebook, MessageCircle, Send, QrCode } from 'lucide-react';
+import { X, Copy, Check, Share2, Facebook, MessageCircle, Send, QrCode, Download } from 'lucide-react';
 import { Product } from '../types';
 import { useStore } from '../context/StoreContext';
 import { BrandLogo } from './common/BrandLogo';
@@ -15,7 +15,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, product
   const { settings } = useStore();
   const [copied, setCopied] = useState(false);
   const [promoCopied, setPromoCopied] = useState(false);
-  const [showQr, setShowQr] = useState(false);
+  const [showQr, setShowQr] = useState(true);
 
   if (!isOpen) return null;
 
@@ -89,9 +89,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, product
     window.open(`https://t.me/share/url?url=${url}&text=${text}`, '_blank');
   };
 
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-    STANDALONE_PUBLIC_URL
-  )}`;
+  const OFFICIAL_QR_IMAGE = '/assets/aistudio/Sundarban_BD__9c000be8.png';
+  const qrCodeUrl = product
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+        STANDALONE_PUBLIC_URL
+      )}`
+    : OFFICIAL_QR_IMAGE;
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 flex items-center justify-center p-3 sm:p-4 animate-fadeIn">
@@ -184,11 +187,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, product
 
           {/* QR Code display */}
           {showQr && (
-            <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 flex flex-col items-center text-center space-y-2">
-              <img src={qrCodeUrl} alt="QR Code" className="w-36 h-36 rounded-xl border border-gray-300 shadow-xs" />
-              <p className="text-[11px] text-gray-500">
+            <div className="p-4 bg-emerald-50/70 rounded-2xl border border-emerald-200 flex flex-col items-center text-center space-y-2.5">
+              <div className="bg-white p-2 rounded-2xl border-2 border-emerald-600/30 shadow-xs w-44 h-44 flex items-center justify-center overflow-hidden">
+                <img
+                  src={qrCodeUrl}
+                  alt="SUNDARBAN BD QR Code"
+                  className="w-full h-full object-contain object-top"
+                />
+              </div>
+              <p className="text-[11px] text-emerald-950 font-semibold leading-relaxed">
                 দোকান বা পোস্টারে প্রিন্ট করে রাখুন — ক্রেতা স্ক্যান করলেই সরাসরি ওয়েবসাইট খুলবে
               </p>
+              <a
+                href={qrCodeUrl}
+                download={product ? `Sundarban-BD-${product.id}-QR.png` : 'Sundarban-BD-QR.png'}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-2xs transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>QR কোড ডাউনলোড করুন</span>
+              </a>
             </div>
           )}
 

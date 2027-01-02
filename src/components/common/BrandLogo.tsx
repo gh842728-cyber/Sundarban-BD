@@ -75,7 +75,11 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           <span className={`font-black tracking-tight leading-none text-lg sm:text-xl ${textColor}`}>
             SUNDARBAN <span className="text-amber-500">= BD</span>
           </span>
-          <span className="text-[10px] sm:text-xs font-semibold text-emerald-700 tracking-wide mt-1">
+          <span
+            className={`text-[10px] sm:text-xs font-semibold tracking-wide mt-0.5 truncate max-w-[180px] sm:max-w-none ${
+              textColor.includes('white') ? 'text-white/80' : 'text-emerald-700'
+            }`}
+          >
             বাংলাদেশের অনলাইন মার্কেটপ্লেস
           </span>
         </div>

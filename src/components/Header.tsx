@@ -154,95 +154,112 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       )}
 
-      {/* Top Contact, Live Sync & Official Facebook Page Bar (Festival-Themed) */}
-      <div className={`${storeTheme.config.headerTopBg} text-white/90 text-[11px] py-1 px-3 sm:px-6 transition-colors duration-300`}>
-        <div className="w-full mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold text-[10px] shrink-0 ${
-                connectionStatus === 'live'
-                  ? 'bg-white/15 text-white border border-white/20'
-                  : connectionStatus === 'offline'
-                  ? 'bg-rose-600 text-white'
-                  : 'bg-amber-500 text-gray-950'
-              }`}
-              title="রিয়েল-টাইম লাইভ আপডেট স্ট্যাটাস"
-            >
+      {/* Top Contact, Live Sync & Language Bar (Never clips on small phones / iPhones!) */}
+      <div className={`${storeTheme.config.headerTopBg} text-white/90 text-[10px] sm:text-[11px] py-1 px-2.5 sm:px-6 transition-colors duration-300`}>
+        <div className="w-full mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-y-1 sm:gap-x-3">
+          {/* Row 1 (Mobile): Live + Delivery Zone + Pinned EN/বাং Switch */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <span
-                className={`w-1.5 h-1.5 rounded-full ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold text-[10px] shrink-0 ${
                   connectionStatus === 'live'
-                    ? 'bg-emerald-300'
+                    ? 'bg-white/15 text-white border border-white/20'
                     : connectionStatus === 'offline'
-                    ? 'bg-rose-100'
-                    : 'bg-amber-100'
+                    ? 'bg-rose-600 text-white'
+                    : 'bg-amber-500 text-gray-950'
                 }`}
-              />
-              <span>
-                {connectionStatus === 'live'
-                  ? t('লাইভ', 'Live')
-                  : connectionStatus === 'offline'
-                  ? t('অফলাইন', 'Offline')
-                  : t('সিঙ্ক হচ্ছে', 'Syncing')}
-              </span>
-            </span>
-            <span className="font-medium text-amber-200 truncate">
-              {t('ডেলিভারি:', 'Delivery:')} {deliveryZoneText}
-            </span>
-            <span className="hidden md:inline text-white/30">/</span>
-            <button
-              onClick={onOpenNotice}
-              className="hidden md:inline-flex items-center gap-1 text-white/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Info className="w-3 h-3 text-amber-300" />
-              <span>{t('স্বাগতম বার্তা', 'Notice')}</span>
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2.5 sm:gap-x-3.5 gap-y-1 shrink-0">
-            {settings.facebookPageUrl && (
-              <a
-                href={settings.facebookPageUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-white hover:text-amber-200 font-bold transition-colors whitespace-nowrap"
-                title={settings.facebookPageName || 'অফিসিয়াল ফেসবুক পেজ'}
+                title="রিয়েল-টাইম লাইভ আপডেট স্ট্যাটাস"
               >
-                <Facebook className="w-3.5 h-3.5 text-sky-300 fill-sky-300 shrink-0" />
-                <span>ফেসবুক পেজ</span>
-              </a>
-            )}
-            <span className="text-white/30">/</span>
-            <a
-              href={whatsappHref}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-white/90 hover:text-amber-200 font-semibold transition-colors whitespace-nowrap tabular-nums"
-              title={`হোয়াটসঅ্যাপ ও কল: ${whatsappDisplay}`}
-            >
-              <MessageCircle className="w-3 h-3 text-emerald-300 shrink-0 sm:hidden" />
-              <span className="hidden sm:inline font-normal">WhatsApp:</span>
-              <span className="text-white">{whatsappDisplay}</span>
-            </a>
-            <span className="text-white/30">/</span>
-            <a
-              href={hotlineSecondaryHref || `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`}
-              className="inline-flex items-center gap-1 text-amber-200 hover:text-white font-semibold transition-colors whitespace-nowrap tabular-nums"
-              title={`হটলাইন কল করুন: ${hotlineSecondary}`}
-            >
-              <Phone className="w-3 h-3 shrink-0" />
-              <span>{hotlineSecondary}</span>
-            </a>
-            <span className="text-white/30">/</span>
-            <ShortcutDownloadButton variant="topbar" className="md:hidden" />
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    connectionStatus === 'live'
+                      ? 'bg-emerald-300'
+                      : connectionStatus === 'offline'
+                      ? 'bg-rose-100'
+                      : 'bg-amber-100'
+                  }`}
+                />
+                <span>
+                  {connectionStatus === 'live'
+                    ? t('লাইভ', 'Live')
+                    : connectionStatus === 'offline'
+                    ? t('অফলাইন', 'Offline')
+                    : t('সিঙ্ক', 'Sync')}
+                </span>
+              </span>
+              <span className="font-medium text-amber-200 truncate">
+                {t('ডেলিভারি:', 'Delivery:')} {deliveryZoneText}
+              </span>
+              <span className="hidden md:inline text-white/30">/</span>
+              <button
+                onClick={onOpenNotice}
+                className="hidden md:inline-flex items-center gap-1 text-white/85 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Info className="w-3 h-3 text-amber-300" />
+                <span>{t('স্বাগতম বার্তা', 'Notice')}</span>
+              </button>
+            </div>
+
+            {/* Pinned Mobile Language Switcher (Always Visible on iPhone SE / 360px!) */}
             <button
               type="button"
               onClick={toggleLang}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap"
+              className="sm:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 border border-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap shrink-0"
               title="ভাষা পরিবর্তন করুন (বাংলা / English)"
             >
               <Globe className="w-3 h-3 text-amber-200 shrink-0" />
-              <span>{lang === 'bn' ? 'EN' : 'বাং'}</span>
+              <span>{lang === 'bn' ? 'বাংলা | EN' : 'EN | বাং'}</span>
             </button>
+          </div>
+
+          {/* Row 2 (Mobile) / Right Side (Desktop): Contact + APK Picker + Desktop EN/বাং */}
+          <div className="flex flex-wrap items-center justify-between sm:justify-end gap-x-2 sm:gap-x-3 gap-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-0.5 min-w-0">
+              {settings.facebookPageUrl && (
+                <a
+                  href={settings.facebookPageUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-white hover:text-amber-200 font-bold transition-colors whitespace-nowrap"
+                  title={settings.facebookPageName || 'অফিসিয়াল ফেসবুক পেজ'}
+                >
+                  <Facebook className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-sky-300 fill-sky-300 shrink-0" />
+                  <span>{t('ফেসবুক', 'FB')}</span>
+                </a>
+              )}
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-white/90 hover:text-amber-200 font-semibold transition-colors whitespace-nowrap tabular-nums"
+                title={`হোয়াটসঅ্যাপ ও কল: ${whatsappDisplay}`}
+              >
+                <MessageCircle className="w-3 h-3 text-emerald-300 shrink-0 sm:hidden" />
+                <span className="hidden sm:inline font-normal">WA:</span>
+                <span className="text-white">{whatsappDisplay}</span>
+              </a>
+              <a
+                href={hotlineSecondaryHref || `tel:${hotlinePrimary.replace(/[^0-9+]/g, '')}`}
+                className="inline-flex items-center gap-1 text-amber-200 hover:text-white font-semibold transition-colors whitespace-nowrap tabular-nums"
+                title={`হটলাইন কল করুন: ${hotlineSecondary}`}
+              >
+                <Phone className="w-3 h-3 shrink-0" />
+                <span>{hotlineSecondary}</span>
+              </a>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <ShortcutDownloadButton variant="topbar" className="md:hidden" />
+              <button
+                type="button"
+                onClick={toggleLang}
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 border border-white/25 text-white font-black text-[10px] tracking-wide cursor-pointer whitespace-nowrap"
+                title="ভাষা পরিবর্তন করুন (বাংলা / English)"
+              >
+                <Globe className="w-3 h-3 text-amber-200 shrink-0" />
+                <span>{lang === 'bn' ? 'বাংলা | EN' : 'EN | বাং'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -344,10 +361,11 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               onClick={onOpenShare}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold text-gray-950 bg-amber-300 hover:bg-amber-200 rounded-lg transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
-              title="শেয়ার করুন"
+              className="inline-flex items-center gap-1 p-2 sm:px-2.5 sm:py-1.5 text-xs font-bold text-gray-950 bg-amber-300 hover:bg-amber-200 rounded-lg transition-colors active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
+              title="শেয়ার করুন ও QR স্ক্যানার"
+              aria-label="শেয়ার করুন"
             >
-              <Share2 className="w-3.5 h-3.5" />
+              <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden lg:inline">{t('শেয়ার', 'Share')}</span>
             </button>
 
@@ -499,17 +517,27 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mobile Drawer Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden border-t border-gray-200 bg-white px-3.5 py-3 space-y-2 shadow-lg animate-fadeIn">
-          <div className="flex items-center justify-between pb-1.5 border-b border-gray-100">
+          <div className="flex items-center justify-between pb-1.5 border-b border-gray-100 gap-2">
             <span className="text-xs font-semibold text-gray-500">কুইক মেন্যু</span>
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                onOpenNotice();
-              }}
-              className="text-xs text-emerald-700 font-semibold flex items-center gap-1 cursor-pointer"
-            >
-              <Info className="w-3.5 h-3.5" /> স্বাগতম বার্তা
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => toggleLang()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-[11px] cursor-pointer"
+              >
+                <Globe className="w-3 h-3" />
+                <span>{lang === 'bn' ? 'English করুন' : 'বাংলা করুন'}</span>
+              </button>
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenNotice();
+                }}
+                className="text-xs text-emerald-700 font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Info className="w-3.5 h-3.5" /> নোটিশ
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1.5">

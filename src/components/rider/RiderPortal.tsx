@@ -341,6 +341,13 @@ export const RiderPortal: React.FC = () => {
             </p>
           </div>
 
+          {settings.riderEnabled === false && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-950 rounded-xl p-3 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>রাইডার প্যানেলটি বর্তমানে বন্ধ রাখা হয়েছে। ভবিষ্যতে ব্যবহার করতে অ্যাডমিন → রাইডার থেকে চালু করে নিন।</span>
+            </div>
+          )}
+
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="space-y-1">
               <label className="block text-xs font-bold text-gray-700">রাইডারের নাম বা মোবাইল নম্বর</label>

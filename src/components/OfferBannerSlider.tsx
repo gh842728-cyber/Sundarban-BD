@@ -96,7 +96,7 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
                 <img
                   src={banner.imageUrl}
                   alt={banner.title || 'SUNDARBAN BD Special Offer'}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain sm:object-cover bg-slate-900"
                   loading={idx === 0 ? 'eager' : 'lazy'}
                   decoding="async"
                 />
@@ -180,10 +180,10 @@ export const OfferBannerSlider: React.FC<OfferBannerSliderProps> = ({
                   </div>
                 )}
                 <span
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${storeTheme.config.badgeBg} font-black text-[11px] shadow-xs whitespace-nowrap`}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg ${storeTheme.config.badgeBg} font-black text-[10px] sm:text-[11px] shadow-xs whitespace-nowrap max-w-[130px] sm:max-w-none`}
                 >
-                  <span>{current.ctaText || 'অফার দেখুন'}</span>
-                  <ArrowRight className="w-3 h-3" />
+                  <span className="truncate">{current.ctaText || 'অফার দেখুন'}</span>
+                  <ArrowRight className="w-3 h-3 shrink-0" />
                 </span>
               </div>
             </div>

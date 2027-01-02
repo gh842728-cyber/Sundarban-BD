@@ -199,6 +199,7 @@ export interface WebsiteSettings {
   customDomainUrl?: string;
   seoSettings?: SeoSettings;
   shortcutDownload?: ShortcutDownloadConfig;
+  pcDownload?: ShortcutDownloadConfig;
   servicesSection?: ServicesSectionConfig;
   riderEnabled?: boolean;
   requireCustomerLogin?: boolean;
@@ -276,6 +277,7 @@ export interface ServicesSectionConfig {
   enabled: boolean;
   sectionTitle: string;
   sectionSubtitle: string;
+  layoutMode?: 'compact' | 'banner' | 'full';
 }
 
 export interface ServiceItem {

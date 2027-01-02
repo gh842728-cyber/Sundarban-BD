@@ -18,6 +18,7 @@ import { AiShoppingAssistant } from './components/AiShoppingAssistant';
 import { FestivalGreetingWidget } from './components/FestivalGreetingWidget';
 import { FestivalStickerArt } from './components/common/FestivalStickers';
 import { ShortcutDownloadButton } from './components/common/ShortcutDownloadButton';
+import { QuickShareStrip } from './components/common/QrShareCard';
 import { buildWhatsAppChatUrl } from './utils/phoneUtils';
 import { useActiveStoreTheme } from './utils/storeTheme';
 import { resolveHomeSections } from './utils/homeLayout';
@@ -206,6 +207,7 @@ function MarketplaceMain() {
   const {
     products,
     categories,
+    services,
     offers,
     offerBanners,
     faqList,
@@ -603,6 +605,24 @@ function MarketplaceMain() {
     });
   }, [visibleProducts, selectedCategory, searchQuery]);
 
+  // Searchable active services shown when visitor searches for services or keywords
+  const matchingServices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q || settings.servicesSection?.enabled === false) return [];
+    const showAllTrigger = q === 'সার্ভিস' || q === 'service' || q === 'services';
+    return (services || [])
+      .filter((s) => s && s.active !== false && String(s.title || '').trim())
+      .filter((s) => {
+        if (showAllTrigger) return true;
+        return (
+          String(s.title || '').toLowerCase().includes(q) ||
+          String(s.description || '').toLowerCase().includes(q) ||
+          String(s.priceNote || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+  }, [services, searchQuery, settings.servicesSection?.enabled]);
+
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
     for (const p of visibleProducts) {
@@ -703,7 +723,7 @@ function MarketplaceMain() {
   }
 
   return (
-    <div className={`min-h-screen ${storeTheme.config.pageTint} transition-colors duration-300 flex flex-col font-sans text-gray-900 selection:bg-amber-200`}>
+    <div className={`min-h-screen w-full overflow-x-clip ${storeTheme.config.pageTint} transition-colors duration-300 flex flex-col font-sans text-gray-900 selection:bg-amber-200`}>
       {/* 1. Header Navigation */}
       <Header
         onOpenCart={() => setCartDrawerOpen(true)}
@@ -791,6 +811,7 @@ function MarketplaceMain() {
                   />
                 )}
                 <ShortcutDownloadButton variant="card" />
+                <QuickShareStrip onOpenShare={() => handleTriggerShare()} />
               </section>
             ),
             quickServices: (
@@ -1174,6 +1195,76 @@ function MarketplaceMain() {
                   </div>
                 </div>
 
+                {/* Matching Services from Search Query */}
+                {matchingServices.length > 0 && (
+                  <div className="mb-3 space-y-2">
+                    <p className="text-xs font-black text-gray-800 px-1">
+                      সার্ভিসসমূহে মিল পাওয়া গেছে ({matchingServices.length})
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {matchingServices.map((svc) => {
+                        const waRaw = (svc.whatsappNumber || settings.whatsappNumber || '').trim();
+                        const phoneRaw = (svc.phoneNumber || settings.officialPhone || '').trim();
+                        const cleanTel = phoneRaw ? `tel:${phoneRaw.replace(/[^0-9+]/g, '')}` : '';
+                        return (
+                          <div
+                            key={`search-svc-${svc.id}`}
+                            className={`bg-white rounded-xl border ${storeTheme.config.border} p-2.5 flex items-center gap-2.5 shadow-2xs`}
+                          >
+                            {svc.images?.[0] ? (
+                              <img
+                                src={svc.images[0]}
+                                alt={svc.title}
+                                referrerPolicy="no-referrer"
+                                className="w-12 h-12 rounded-lg object-cover shrink-0 bg-slate-100"
+                              />
+                            ) : (
+                              <span className={`w-12 h-12 rounded-lg ${storeTheme.config.softBg} ${storeTheme.config.accentText} flex items-center justify-center text-xs font-black shrink-0`}>
+                                সেবা
+                              </span>
+                            )}
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <p className="text-xs font-black text-gray-900 truncate">{svc.title}</p>
+                              {svc.priceNote && (
+                                <p className={`text-[11px] font-bold truncate ${storeTheme.config.priceText}`}>
+                                  {svc.priceNote}
+                                </p>
+                              )}
+                              <div className="flex items-center gap-1.5 pt-0.5">
+                                {waRaw && (
+                                  <a
+                                    href={buildWhatsAppChatUrl(waRaw, svc.whatsappMessage || `আসসালামু আলাইকুম! "${svc.title}" সম্পর্কে জানতে চাই।`)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-bold"
+                                  >
+                                    WhatsApp
+                                  </a>
+                                )}
+                                {cleanTel && (
+                                  <a
+                                    href={cleanTel}
+                                    className="px-2 py-0.5 rounded bg-amber-400 text-gray-950 text-[10px] font-bold"
+                                  >
+                                    কল
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => document.getElementById('services-section')?.scrollIntoView({ behavior: 'smooth' })}
+                                  className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold cursor-pointer"
+                                >
+                                  দেখুন
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {isLoading ? (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3">
                     {[1, 2, 3, 4, 5, 6].map((i) => (
@@ -1201,7 +1292,7 @@ function MarketplaceMain() {
                       />
                     ))}
                   </div>
-                ) : (
+                ) : matchingServices.length > 0 ? null : (
                   <div className="bg-white rounded-3xl p-8 sm:p-12 text-center border-2 border-dashed border-gray-300 max-w-xl mx-auto space-y-4 my-8 shadow-xs">
                     <div className="flex justify-center">
                       <BrandLogo size="lg" customLogoUrl={settings.logoUrl} />
@@ -1331,6 +1422,7 @@ function MarketplaceMain() {
         onOpenAdmin={() => setAdminOpen(true)}
         onOpenSeller={() => setSellerOpen(true)}
         onOpenLegal={(title: string, content: string) => setLegalModalData({ title, content })}
+        onOpenShare={() => handleTriggerShare()}
       />
 
       {/* 9. Floating AI Assistant Widget */}

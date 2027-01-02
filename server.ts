@@ -163,6 +163,18 @@ const initialSettings = {
     updatedAt: '',
     downloadCount: 0,
   },
+  pcDownload: {
+    enabled: false,
+    buttonLabel: 'PC অ্যাপ ডাউনলোড',
+    fileName: '',
+    mimeType: '',
+    fileSize: 0,
+    storageType: 'server' as const,
+    downloadUrl: '',
+    storedFileName: '',
+    updatedAt: '',
+    downloadCount: 0,
+  },
   servicesSection: {
     enabled: true,
     sectionTitle: 'আমাদের বিশেষ সার্ভিসসমূহ',
@@ -1181,7 +1193,7 @@ function getSyncSignatures() {
     offersSig: buildCollectionSig(db.offers, ['id', 'updatedAt', 'active', 'sortOrder', 'offerPrice', 'title']),
     servicesSig: buildCollectionSig(db.services, ['id', 'updatedAt', 'active', 'sortOrder', 'title']),
     notificationsSig: buildCollectionSig(db.adminNotifications, ['id', 'read', 'createdAt']),
-    settingsSig: `${String(s.updatedAt || '')}:${String(s.whatsappNumber || '')}:${String(s.flashSale?.enabled ?? '')}:${String(s.offerBannerEnabled ?? '')}:${String(s.coupons?.length ?? 0)}:${String(s.deliveryZone || '')}:${String(s.customDomainUrl || '')}:${String(s.seoSettings?.googleVerificationCode || '')}:${String(s.seoSettings?.title || '')}:${String(s.shortcutDownload?.enabled ?? '')}:${String(s.shortcutDownload?.updatedAt || '')}:${String(s.servicesSection?.enabled ?? '')}:${String(s.servicesSection?.sectionTitle || '')}:${String(s.riderEnabled ?? true)}:${String(s.festivalGreeting?.enabled ?? '')}:${String(s.festivalGreeting?.greetingId || '')}:${String(s.festivalGreeting?.updatedAt || '')}`,
+    settingsSig: `${String(s.updatedAt || '')}:${String(s.whatsappNumber || '')}:${String(s.flashSale?.enabled ?? '')}:${String(s.offerBannerEnabled ?? '')}:${String(s.coupons?.length ?? 0)}:${String(s.deliveryZone || '')}:${String(s.customDomainUrl || '')}:${String(s.seoSettings?.googleVerificationCode || '')}:${String(s.seoSettings?.title || '')}:${String(s.shortcutDownload?.enabled ?? '')}:${String(s.shortcutDownload?.updatedAt || '')}:${String(s.pcDownload?.enabled ?? '')}:${String(s.pcDownload?.updatedAt || '')}:${String(s.servicesSection?.enabled ?? '')}:${String(s.servicesSection?.sectionTitle || '')}:${String(s.riderEnabled ?? true)}:${String(s.festivalGreeting?.enabled ?? '')}:${String(s.festivalGreeting?.greetingId || '')}:${String(s.festivalGreeting?.updatedAt || '')}`,
     luckySig: db.luckyCoupon ? `${db.luckyCoupon.id}:${db.luckyCoupon.updatedAt}:${db.luckyCoupon.isClaimed}:${db.luckyCoupon.isRedeemed}:${db.luckyCoupon.active}` : 'none',
     serverTime: new Date().toISOString(),
   };
@@ -1743,7 +1755,7 @@ async function startServer() {
   // Hardened CORS, Rate Limit Shield, Cache-Control & Gzip Compression for all /api endpoints
   const apiGeneralLimiter = createRateLimiter({
     key: 'api_global',
-    max: 180,
+    max: 600,
     windowMs: 60 * 1000,
     message: 'অতিরিক্ত অনুরোধ পাঠানো হয়েছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
   });
@@ -1813,7 +1825,24 @@ async function startServer() {
       }) as typeof res.json;
     }
 
-    if (req.path === '/health' || req.path === '/live-events') return next();
+    if (
+      req.path === '/health' ||
+      req.path === '/live-events' ||
+      (req.method === 'GET' &&
+        (req.path === '/sync-meta' ||
+          req.path === '/settings' ||
+          req.path === '/products' ||
+          req.path === '/categories' ||
+          req.path === '/offers' ||
+          req.path === '/offer-banners' ||
+          req.path === '/services' ||
+          req.path === '/faq' ||
+          req.path === '/reviews' ||
+          req.path === '/lucky-coupon')) ||
+      String(req.headers.authorization || '').startsWith('Bearer sundarban-adm-')
+    ) {
+      return next();
+    }
     return apiGeneralLimiter(req, res, next);
   });
 
@@ -3186,7 +3215,10 @@ async function startServer() {
     } = req.body || {};
 
     let remoteExisting: Record<string, any> = {};
-    if (firestoreDb) {
+    const hasLocalSecrets = Boolean(
+      (db.settings as any)?.adminPassword && Array.isArray((db.settings as any)?.riderAccounts)
+    );
+    if (firestoreDb && !hasLocalSecrets) {
       try {
         const snap = await getDoc(doc(firestoreDb, 'settings', 'general'));
         if (snap.exists()) {
@@ -3229,8 +3261,8 @@ async function startServer() {
     }
 
     saveDatabase(db);
-    await bumpSyncMeta('settings_update');
     res.json(stripSecretSettings(db.settings));
+    void bumpSyncMeta('settings_update').catch(() => {});
   });
 
   // FAQ Manager for AI Shopping Assistant (Protected Admin Operations)
@@ -5284,6 +5316,435 @@ ${availableProductsSummary || 'কোন পণ্য এখনো যুক্�
     bumpCount();
     sendAttachmentHeaders(pdfBuf.length, 'SUNDARBAN-BD-Catalog.pdf', 'application/pdf');
     return res.status(200).send(pdfBuf);
+  });
+
+  // ===================== COMPUTER (PC / MAC) APP DOWNLOAD SYSTEM =====================
+  const PC_ALLOWED_EXTENSIONS: Record<string, string> = {
+    '.exe': 'application/vnd.microsoft.portable-executable',
+    '.msi': 'application/x-msi',
+    '.msix': 'application/msix',
+    '.msixbundle': 'application/msixbundle',
+    '.dmg': 'application/x-apple-diskimage',
+    '.pkg': 'application/octet-stream',
+    '.zip': 'application/zip',
+    '.appimage': 'application/octet-stream',
+    '.deb': 'application/vnd.debian.binary-package',
+    '.bat': 'application/octet-stream',
+    '.shortcut': 'application/octet-stream',
+  };
+
+  let pcRestoreInFlight: { key: string; promise: Promise<Buffer | null> } | null = null;
+
+  const deletePcFirestoreDocs = async (chunkCount: number, startIndex = 0) => {
+    if (!firestoreDb) return;
+    const ids: string[] = [];
+    const safeCount = Math.min(Math.max(0, Number(chunkCount) || 0), MAX_SHORTCUT_CHUNKS);
+    for (let i = Math.max(0, startIndex); i < safeCount; i++) {
+      ids.push(`pc_chunk_${i}`);
+    }
+    for (let i = 0; i < ids.length; i += 5) {
+      const batch = ids.slice(i, i + 5);
+      await Promise.all(
+        batch.map((id) => deleteDoc(doc(firestoreDb, 'shortcut_files', id)).catch(() => {}))
+      );
+    }
+  };
+
+  const restorePcChunksFromFirestore = async (
+    pcCfg: Record<string, any>
+  ): Promise<Buffer | null> => {
+    if (!firestoreDb) return null;
+    const chunkCount = Number(pcCfg.chunkCount) || 0;
+    if (chunkCount <= 0 || chunkCount > MAX_SHORTCUT_CHUNKS) return null;
+
+    const key = `pc:${String(pcCfg.storedFileName || '')}:${String(pcCfg.updatedAt || '')}:${chunkCount}`;
+    if (pcRestoreInFlight && pcRestoreInFlight.key === key) {
+      return pcRestoreInFlight.promise;
+    }
+
+    const promise = (async (): Promise<Buffer | null> => {
+      try {
+        const parts = new Array<string>(chunkCount);
+        for (let i = 0; i < chunkCount; i += 6) {
+          const end = Math.min(i + 6, chunkCount);
+          const snaps = await Promise.all(
+            Array.from({ length: end - i }, (_, offset) =>
+              getDoc(doc(firestoreDb, 'shortcut_files', `pc_chunk_${i + offset}`))
+            )
+          );
+          for (let offset = 0; offset < snaps.length; offset++) {
+            const snap = snaps[offset];
+            if (!snap.exists()) return null;
+            const data = snap.data() || {};
+            if (typeof data.dataBase64 !== 'string' || data.dataBase64.length === 0) return null;
+            parts[i + offset] = data.dataBase64;
+          }
+        }
+        const buf = Buffer.from(parts.join(''), 'base64');
+        const expectedSize = Number(pcCfg.fileSize) || 0;
+        if (!buf.length) return null;
+        if (expectedSize > 0 && buf.length !== expectedSize) return null;
+
+        if (pcCfg.storedFileName) {
+          const cachePath = path.join(DOWNLOADS_DIR, path.basename(pcCfg.storedFileName));
+          const tmpPath = `${cachePath}.tmp-${Date.now()}`;
+          try {
+            await fs.promises.writeFile(tmpPath, buf);
+            await fs.promises.rename(tmpPath, cachePath);
+          } catch {
+            fs.promises.unlink(tmpPath).catch(() => {});
+          }
+        }
+        return buf;
+      } catch (err) {
+        console.warn('PC chunk restore error:', err);
+        return null;
+      } finally {
+        if (pcRestoreInFlight?.key === key) {
+          pcRestoreInFlight = null;
+        }
+      }
+    })();
+
+    pcRestoreInFlight = { key, promise };
+    return promise;
+  };
+
+  app.post('/api/admin/pc-download/upload', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    try {
+      const { fileName, dataBase64, buttonLabel, enabled, externalStorageUrl } = req.body || {};
+      if (!fileName || typeof fileName !== 'string') {
+        return res.status(400).json({ error: 'ফাইলের নাম পাওয়া যায়নি।' });
+      }
+      if (!dataBase64 || typeof dataBase64 !== 'string') {
+        return res.status(400).json({ error: 'ফাইলের ডেটা পাওয়া যায়নি।' });
+      }
+
+      const { displayFileName, ext, asciiName } = sanitizeShortcutFileName(fileName);
+      const safeMime = PC_ALLOWED_EXTENSIONS[ext];
+      if (!safeMime) {
+        return res.status(400).json({
+          error: `এই ফাইল ফরম্যাট (${ext || 'অজানা'}) কম্পিউটার অ্যাপের জন্য অনুমোদিত নয়। অনুমোদিত: .exe, .msi, .msix, .msixbundle, .dmg, .pkg, .zip, .appimage, .deb।`,
+        });
+      }
+
+      const rawBase64 = dataBase64.includes(',') ? dataBase64.split(',').slice(1).join(',') : dataBase64;
+      const cleanBase64 = rawBase64.replace(/\s+/g, '');
+      const fileBuffer = Buffer.from(cleanBase64, 'base64');
+      if (!fileBuffer.length) {
+        return res.status(400).json({ error: 'ফাইলটি খালি বা পড়া যাচ্ছে না।' });
+      }
+      if (fileBuffer.length > MAX_SHORTCUT_BYTES) {
+        return res.status(400).json({
+          error: 'সর্বোচ্চ ১৫ মেগাবাইট (15MB) পর্যন্ত সরাসরি আপলোড করা যাবে। বড় ফাইলের জন্য নিচের "ডাইরেক্ট ডাউনলোড URL লিংক" ব্যবহার করুন।',
+        });
+      }
+
+      const prevPc = ((db.settings as any)?.pcDownload || {}) as Record<string, any>;
+      const prevStoredName = String(prevPc.storedFileName || '').trim();
+      const prevChunkCount = Number(prevPc.chunkCount) || 0;
+      const storedFileName = `pc-${Date.now()}-${asciiName}`;
+      const targetPath = path.join(DOWNLOADS_DIR, storedFileName);
+      await fs.promises.writeFile(targetPath, fileBuffer);
+
+      if (prevStoredName && prevStoredName !== storedFileName) {
+        const oldPath = path.join(DOWNLOADS_DIR, path.basename(prevStoredName));
+        fs.promises.unlink(oldPath).catch(() => {});
+      }
+
+      const now = new Date().toISOString();
+      const validExternal =
+        typeof externalStorageUrl === 'string' && /^https?:\/\//i.test(externalStorageUrl.trim())
+          ? externalStorageUrl.trim()
+          : '';
+
+      let savedChunkCount = 0;
+      let backupWarning = '';
+      if (firestoreDb) {
+        const chunks: string[] = [];
+        for (let offset = 0; offset < cleanBase64.length; offset += SHORTCUT_CHUNK_CHARS) {
+          chunks.push(cleanBase64.slice(offset, offset + SHORTCUT_CHUNK_CHARS));
+        }
+
+        try {
+          for (let i = 0; i < chunks.length; i += 4) {
+            const batch = chunks.slice(i, i + 4);
+            await Promise.all(
+              batch.map((chunkData, offset) =>
+                writeChunkWithRetry(
+                  `pc_chunk_${i + offset}`,
+                  sanitizeForFirestore({
+                    fileName: displayFileName,
+                    mimeType: safeMime,
+                    fileSize: fileBuffer.length,
+                    dataBase64: chunkData,
+                    chunkIndex: i + offset,
+                    totalChunks: chunks.length,
+                    updatedAt: now,
+                  })
+                )
+              )
+            );
+          }
+          savedChunkCount = chunks.length;
+          if (prevChunkCount > savedChunkCount) {
+            await deletePcFirestoreDocs(prevChunkCount, savedChunkCount);
+          }
+        } catch (chunkErr) {
+          console.warn('PC download chunked firestore backup warning:', chunkErr);
+          savedChunkCount = 0;
+          backupWarning =
+            'ফাইলটি সার্ভারে সেভ হয়েছে, কিন্তু স্থায়ী ক্লাউড ব্যাকআপ তৈরি করা যায়নি। বড় ফাইলের জন্য লিংক ব্যবহার করা ভালো।';
+          if (chunks.length > 0) {
+            await deletePcFirestoreDocs(Math.max(chunks.length, prevChunkCount), 0).catch(() => {});
+          }
+        }
+      }
+
+      pcRestoreInFlight = null;
+
+      const nextPc = {
+        enabled: enabled !== false,
+        buttonLabel: String(buttonLabel || prevPc.buttonLabel || 'PC অ্যাপ ডাউনলোড').trim() || 'PC অ্যাপ ডাউনলোড',
+        fileName: displayFileName,
+        mimeType: safeMime,
+        fileSize: fileBuffer.length,
+        storageType: validExternal ? ('storage' as const) : ('server' as const),
+        downloadUrl: validExternal || '/api/pc-download/file',
+        storedFileName,
+        chunkCount: savedChunkCount,
+        updatedAt: now,
+        downloadCount: Number(prevPc.downloadCount) || 0,
+      };
+
+      (db.settings as any).pcDownload = nextPc;
+      (db.settings as any).updatedAt = now;
+      if (firestoreDb) {
+        await setDoc(
+          doc(firestoreDb, 'settings', 'general'),
+          sanitizeForFirestore({ pcDownload: nextPc, updatedAt: now }),
+          { merge: true }
+        );
+      }
+      saveDatabase(db);
+      bumpSyncMeta('pc_download_upload').catch(() => {});
+      res.json({
+        success: true,
+        pcDownload: nextPc,
+        cloudBackedUp: savedChunkCount > 0 || Boolean(validExternal),
+        ...(backupWarning ? { warning: backupWarning } : {}),
+      });
+    } catch (err) {
+      console.error('PC download upload err:', err);
+      res.status(500).json({ error: 'কম্পিউটার ফাইল আপলোড করতে সার্ভার সমস্যা হয়েছে।' });
+    }
+  });
+
+  app.put('/api/admin/pc-download', checkAdminToken, async (req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const { enabled, buttonLabel, fileName, externalUrl } = req.body || {};
+    const prev = ((db.settings as any)?.pcDownload || {}) as Record<string, any>;
+    const now = new Date().toISOString();
+
+    let nextDownloadUrl = String(prev.downloadUrl || '');
+    let nextStorageType = (prev.storageType || 'server') as 'server' | 'storage' | 'url';
+    let nextFileName = String(fileName || prev.fileName || '').trim();
+    let nextMime = String(prev.mimeType || 'application/octet-stream');
+    let nextSize = Number(prev.fileSize || 0);
+    let nextStoredFile = String(prev.storedFileName || '');
+    let nextChunkCount = Number(prev.chunkCount) || 0;
+
+    if (typeof externalUrl === 'string' && externalUrl.trim()) {
+      const cleanedUrl = externalUrl.trim();
+      if (!/^https?:\/\//i.test(cleanedUrl) && cleanedUrl !== '/api/pc-download/file') {
+        return res.status(400).json({ error: 'সঠিক http:// বা https:// ডাউনলোড লিংক দিন।' });
+      }
+      nextDownloadUrl = cleanedUrl;
+      if (cleanedUrl !== '/api/pc-download/file') {
+        if (prev.storedFileName) {
+          const oldPath = path.join(DOWNLOADS_DIR, path.basename(prev.storedFileName));
+          fs.promises.unlink(oldPath).catch(() => {});
+        }
+        if (firestoreDb && nextChunkCount > 0) {
+          await deletePcFirestoreDocs(nextChunkCount, 0).catch(() => {});
+        }
+        pcRestoreInFlight = null;
+        nextStorageType = 'url';
+        nextStoredFile = '';
+        nextChunkCount = 0;
+        if (!nextFileName) {
+          try {
+            const urlPath = new URL(cleanedUrl).pathname;
+            nextFileName = path.basename(urlPath) || 'SUNDARBAN-BD-Setup.exe';
+          } catch {
+            nextFileName = 'SUNDARBAN-BD-Setup.exe';
+          }
+        }
+        const ext = path.extname(nextFileName).toLowerCase();
+        nextMime = PC_ALLOWED_EXTENSIONS[ext] || 'application/octet-stream';
+        nextSize = 0;
+      }
+    }
+
+    const nextPc = {
+      enabled: typeof enabled === 'boolean' ? enabled : Boolean(prev.enabled),
+      buttonLabel: String(buttonLabel ?? prev.buttonLabel ?? 'PC অ্যাপ ডাউনলোড').trim() || 'PC অ্যাপ ডাউনলোড',
+      fileName: nextFileName,
+      mimeType: nextMime,
+      fileSize: nextSize,
+      storageType: nextStorageType,
+      downloadUrl: nextDownloadUrl,
+      storedFileName: nextStoredFile,
+      chunkCount: nextChunkCount,
+      updatedAt: now,
+      downloadCount: Number(prev.downloadCount) || 0,
+    };
+
+    (db.settings as any).pcDownload = nextPc;
+    (db.settings as any).updatedAt = now;
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        sanitizeForFirestore({ pcDownload: nextPc, updatedAt: now }),
+        { merge: true }
+      ).catch(() => {});
+    }
+    saveDatabase(db);
+    bumpSyncMeta('pc_download_update').catch(() => {});
+    res.json({ success: true, pcDownload: nextPc });
+  });
+
+  app.delete('/api/admin/pc-download', checkAdminToken, async (_req: Request, res: Response) => {
+    mutationEpoch += 1;
+    const prev = ((db.settings as any)?.pcDownload || {}) as Record<string, any>;
+    const prevChunkCount = Number(prev.chunkCount) || 0;
+    if (prev.storedFileName) {
+      const target = path.join(DOWNLOADS_DIR, path.basename(prev.storedFileName));
+      fs.promises.unlink(target).catch(() => {});
+    }
+    if (firestoreDb && prevChunkCount > 0) {
+      await deletePcFirestoreDocs(prevChunkCount, 0).catch(() => {});
+    }
+    pcRestoreInFlight = null;
+    const now = new Date().toISOString();
+    const cleared = {
+      enabled: false,
+      buttonLabel: 'PC অ্যাপ ডাউনলোড',
+      fileName: '',
+      mimeType: '',
+      fileSize: 0,
+      storageType: 'server' as const,
+      downloadUrl: '',
+      storedFileName: '',
+      chunkCount: 0,
+      updatedAt: now,
+      downloadCount: 0,
+    };
+    (db.settings as any).pcDownload = cleared;
+    (db.settings as any).updatedAt = now;
+    if (firestoreDb) {
+      await setDoc(
+        doc(firestoreDb, 'settings', 'general'),
+        sanitizeForFirestore({ pcDownload: cleared, updatedAt: now }),
+        { merge: true }
+      ).catch(() => {});
+    }
+    saveDatabase(db);
+    bumpSyncMeta('pc_download_delete').catch(() => {});
+    res.json({ success: true, pcDownload: cleared });
+  });
+
+  app.get('/api/pc-download/file', async (_req: Request, res: Response) => {
+    const pcCfg = ((db.settings as any)?.pcDownload || {}) as Record<string, any>;
+    const chunkCount = Number(pcCfg.chunkCount) || 0;
+    const hasCustomFile = Boolean(
+      pcCfg.storedFileName ||
+        chunkCount > 0 ||
+        (pcCfg.downloadUrl && pcCfg.downloadUrl !== '/api/pc-download/file')
+    );
+
+    if (!hasCustomFile) {
+      return res.status(404).json({
+        error: 'এখনো কোনো কম্পিউটার (PC) ইনস্টলার ফাইল যুক্ত করা হয়নি। ব্রাউজার থেকে ১-ক্লিকে ডেস্কটপ অ্যাপ ইনস্টল করুন।',
+      });
+    }
+
+    const { displayFileName, ext, asciiName } = sanitizeShortcutFileName(
+      pcCfg.fileName || pcCfg.storedFileName || 'SUNDARBAN-BD-Setup.exe'
+    );
+    const safeMime = PC_ALLOWED_EXTENSIONS[ext] || pcCfg.mimeType || 'application/octet-stream';
+
+    const sendAttachmentHeaders = (byteLength?: number) => {
+      res.setHeader('Content-Type', safeMime);
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(displayFileName)}`
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      if (typeof byteLength === 'number' && byteLength > 0) {
+        res.setHeader('Content-Length', String(byteLength));
+      }
+    };
+
+    const bumpCount = () => {
+      try {
+        if (!(db.settings as any).pcDownload) {
+          (db.settings as any).pcDownload = { ...initialSettings.pcDownload };
+        }
+        (db.settings as any).pcDownload.downloadCount =
+          (Number((db.settings as any).pcDownload?.downloadCount) || 0) + 1;
+        saveDatabase(db);
+      } catch {}
+    };
+
+    // For external URLs (Google Drive / GitHub Releases / MediaFire / Dropbox), redirect directly to avoid proxying huge 50-100MB installers
+    if (
+      pcCfg.storageType === 'url' &&
+      pcCfg.downloadUrl &&
+      /^https?:\/\//i.test(String(pcCfg.downloadUrl))
+    ) {
+      bumpCount();
+      return res.redirect(302, String(pcCfg.downloadUrl));
+    }
+
+    const expectedSize = Number(pcCfg.fileSize) || 0;
+
+    if (pcCfg.storedFileName) {
+      const localPath = path.join(DOWNLOADS_DIR, path.basename(pcCfg.storedFileName));
+      if (fs.existsSync(localPath)) {
+        try {
+          const stat = fs.statSync(localPath);
+          if (stat.size > 0 && (expectedSize <= 0 || stat.size === expectedSize)) {
+            bumpCount();
+            sendAttachmentHeaders(stat.size);
+            return fs.createReadStream(localPath).pipe(res);
+          }
+        } catch {}
+      }
+    }
+
+    if (firestoreDb && chunkCount > 0) {
+      const restored = await restorePcChunksFromFirestore(pcCfg);
+      if (restored && restored.length > 0) {
+        bumpCount();
+        sendAttachmentHeaders(restored.length);
+        return res.status(200).send(restored);
+      }
+    }
+
+    if (pcCfg.downloadUrl && /^https?:\/\//i.test(String(pcCfg.downloadUrl))) {
+      bumpCount();
+      return res.redirect(302, String(pcCfg.downloadUrl));
+    }
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    return res.status(503).json({
+      error: 'কম্পিউটার ইনস্টলার ফাইলটি সাময়িকভাবে পাওয়া যাচ্ছে না। অ্যাডমিন প্যানেল থেকে পুনরায় আপলোড বা লিংক দিন।',
+      fileName: displayFileName,
+    });
   });
 
   // ===================== STATIC / VITE INTEGRATION =====================

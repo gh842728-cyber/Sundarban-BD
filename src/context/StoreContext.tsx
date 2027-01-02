@@ -254,6 +254,18 @@ const defaultSettings: WebsiteSettings = {
     updatedAt: '',
     downloadCount: 0,
   },
+  pcDownload: {
+    enabled: false,
+    buttonLabel: 'PC অ্যাপ ডাউনলোড',
+    fileName: '',
+    mimeType: '',
+    fileSize: 0,
+    storageType: 'server',
+    downloadUrl: '',
+    storedFileName: '',
+    updatedAt: '',
+    downloadCount: 0,
+  },
   servicesSection: {
     enabled: true,
     sectionTitle: 'আমাদের বিশেষ সার্ভিসসমূহ',
