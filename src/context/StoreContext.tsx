@@ -216,6 +216,7 @@ const defaultSettings: WebsiteSettings = {
     khulna: 70,
     bangladesh: 120,
     freeDeliveryMin: 1500,
+    freeDeliveryEnabled: true,
   },
   paymentMethods: {
     cod: true,

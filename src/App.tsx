@@ -1157,6 +1157,7 @@ function MarketplaceMain() {
                       setSelectedOfferId(offerId || null);
                       setOfferPageOpen(true);
                     }}
+                    onDirectOrder={(comboProd, qty) => handleDirectOrder(comboProd, qty || 1)}
                   />
                 )}
                 <section id="products-section" className="px-3 sm:px-6 my-4">

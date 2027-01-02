@@ -38,6 +38,10 @@ export interface Product {
   status: 'published' | 'draft';
   sellerId?: string;
   shopName?: string;
+  isComboBundle?: boolean;
+  comboOfferId?: string;
+  comboSummary?: string;
+  freeDelivery?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -178,6 +182,8 @@ export interface WebsiteSettings {
     khulna: number;
     bangladesh: number;
     freeDeliveryMin: number;
+    freeDeliveryEnabled?: boolean;
+    freeDeliveryNote?: string;
   };
   paymentMethods: {
     cod: boolean;
@@ -399,6 +405,18 @@ export interface Offer {
   regularPrice?: number;
   discountPercent?: number;
   productIds: string[];
+  comboItems?: { productId: string; quantity: number; customPrice?: number }[];
+  customItems?: {
+    id: string;
+    name: string;
+    unitLabel?: string;
+    quantity: number;
+    price: number;
+    imageUrl?: string;
+  }[];
+  freeDelivery?: boolean;
+  stockLimit?: number;
+  validUntil?: string;
   active: boolean;
   sortOrder: number;
   createdAt: string;

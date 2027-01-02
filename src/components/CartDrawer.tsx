@@ -6,6 +6,7 @@ import {
   PAIKGACHA_DELIVERY_UNIONS,
   getUnionDeliveryInfo,
 } from '../utils/deliveryConstants';
+import { getFreeDeliveryStatus } from '../utils/comboUtils';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -25,9 +26,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   if (!isOpen) return null;
 
   const currentUnion = getUnionDeliveryInfo(selectedUnionName);
-  const freeDeliveryThreshold = settings.deliveryCharges?.freeDeliveryMin || 1500;
-  const isFreeDelivery = cartTotal >= freeDeliveryThreshold;
-  const amountNeededForFree = Math.max(0, freeDeliveryThreshold - cartTotal);
+  const hasFreeDeliveryItem = cart.some((item) => Boolean(item.product.freeDelivery));
+  const freeStatus = getFreeDeliveryStatus(cartTotal, hasFreeDeliveryItem, settings);
+  const isFreeDelivery = freeStatus.isFree;
 
   const deliveryCharge = isFreeDelivery
     ? 0
@@ -59,27 +60,35 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </div>
 
           {/* Free Delivery Bar */}
-          <div className="bg-emerald-50 px-4 py-2.5 border-b border-emerald-100 text-xs">
-            {isFreeDelivery ? (
-              <div className="flex items-center gap-2 text-emerald-800 font-bold">
-                <Truck className="w-4 h-4 text-emerald-600" />
-                অভিনন্দন! আপনার জন্য ডেলিভারি সম্পূর্ণ ফ্রি! 🎉
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <div className="flex items-center justify-between text-emerald-900 font-medium">
-                  <span>ফ্রি ডেলিভারির জন্য আর {settings.currencySymbol}{amountNeededForFree} যোগ করুন</span>
-                  <span className="font-bold">{Math.round((cartTotal / freeDeliveryThreshold) * 100)}%</span>
+          {(freeStatus.isFree || freeStatus.enabled) && (
+            <div className="bg-emerald-50 px-4 py-2.5 border-b border-emerald-100 text-xs">
+              {freeStatus.isFree ? (
+                <div className="flex items-center gap-2 text-emerald-800 font-bold">
+                  <Truck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    {freeStatus.reason === 'combo'
+                      ? 'ফ্রি ডেলিভারি কম্বো প্যাক! এই অর্ডারে ডেলিভারি সম্পূর্ণ ফ্রি 🎉'
+                      : 'অভিনন্দন! আপনার জন্য ডেলিভারি সম্পূর্ণ ফ্রি! 🎉'}
+                  </span>
                 </div>
-                <div className="w-full bg-emerald-200 h-1.5 rounded-full overflow-hidden">
-                  <div
-                    className="bg-emerald-600 h-full rounded-full transition-all duration-300"
-                    style={{ width: `${Math.min(100, (cartTotal / freeDeliveryThreshold) * 100)}%` }}
-                  ></div>
+              ) : (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-emerald-900 font-medium">
+                    <span>
+                      ফ্রি ডেলিভারির জন্য আর {settings.currencySymbol}{freeStatus.amountNeeded} যোগ করুন
+                    </span>
+                    <span className="font-bold">{freeStatus.progressPercent}%</span>
+                  </div>
+                  <div className="w-full bg-emerald-200 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className="bg-emerald-600 h-full rounded-full transition-all duration-300"
+                      style={{ width: `${freeStatus.progressPercent}%` }}
+                    ></div>
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* Items List */}
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 divide-y divide-gray-100">
@@ -120,6 +129,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         {settings.currencySymbol}
                         {item.product.salePrice} / {item.product.unit}
                       </span>
+                      {item.product.isComboBundle && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-black">
+                          কম্বো প্যাক
+                        </span>
+                      )}
+                      {item.product.freeDelivery && (
+                        <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 text-[10px] font-black">
+                          🚚 ফ্রি ডেলিভারি
+                        </span>
+                      )}
                       {item.selectedSize && (
                         <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
                           সাইজ: {item.selectedSize}
@@ -131,6 +150,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         </span>
                       )}
                     </div>
+                    {item.product.comboSummary && (
+                      <p className="text-[10px] text-emerald-800 mt-0.5 line-clamp-2">
+                        ভেতরে: {item.product.comboSummary}
+                      </p>
+                    )}
                     <div className="flex items-center justify-between mt-2">
                       {/* Quantity Controller */}
                       <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden bg-gray-50">

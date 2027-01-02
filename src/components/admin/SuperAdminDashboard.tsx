@@ -862,7 +862,7 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
               : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
           }`}
         >
-          🏷️ অফার ({(offers || []).filter((o) => o.active).length}/{(offers || []).length})
+          🏷️ কম্বো ও অফার ({(offers || []).filter((o) => o.active).length}/{(offers || []).length})
         </button>
 
         <button
@@ -2930,6 +2930,65 @@ export const SuperAdminDashboard: React.FC<SuperAdminDashboardProps> = ({
                     className="w-full px-3 py-2 border border-gray-300 rounded-xl font-bold"
                   />
                 </div>
+              </div>
+
+              {/* Free Delivery Charge System */}
+              <div className="p-3.5 bg-teal-50/80 border-2 border-teal-200 rounded-xl space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <span className="font-black text-teal-950 block text-xs sm:text-sm">
+                      🚚 ফ্রি ডেলিভারি চার্জ সিস্টেম
+                    </span>
+                    <span className="text-[11px] text-teal-800 block mt-0.5">
+                      চালু থাকলে নির্দিষ্ট টাকার বেশি অর্ডারে (এবং যেকোনো ফ্রি-ডেলিভারি কম্বো প্যাকে) ডেলিভারি চার্জ সম্পূর্ণ ফ্রি (৳০) হবে।
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.deliveryCharges.freeDeliveryEnabled !== false}
+                      onChange={(e) =>
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          deliveryCharges: {
+                            ...prev.deliveryCharges,
+                            freeDeliveryEnabled: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teal-600"></div>
+                  </label>
+                </div>
+
+                {settingsDraft.deliveryCharges.freeDeliveryEnabled !== false && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center pt-1">
+                    <div>
+                      <label className="block font-bold text-teal-950 mb-1">
+                        সর্বনিম্ন অর্ডার পরিমাণ (৳) — ফ্রি ডেলিভারির জন্য
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={settingsDraft.deliveryCharges.freeDeliveryMin ?? 1500}
+                        onChange={(e) =>
+                          setSettingsDraft((prev) => ({
+                            ...prev,
+                            deliveryCharges: {
+                              ...prev.deliveryCharges,
+                              freeDeliveryMin: Math.max(0, Number(e.target.value) || 0),
+                            },
+                          }))
+                        }
+                        className="w-full px-3 py-2 border border-teal-300 rounded-xl bg-white font-black text-teal-900"
+                      />
+                    </div>
+                    <p className="text-[11px] text-teal-900 bg-white/80 border border-teal-200 rounded-xl p-2.5 leading-relaxed">
+                      কাস্টমার <strong>৳{settingsDraft.deliveryCharges.freeDeliveryMin ?? 1500}</strong> বা তার বেশি অর্ডার করলে ডেলিভারি <strong>ফ্রি (৳০)</strong> হবে। আলাদাভাবে প্রতিটি কম্বোতেও <strong>“ফ্রি ডেলিভারি”</strong> দিতে পারবেন (🏷️ কম্বো ও অফার ট্যাবে)।
+                    </p>
+                  </div>
+                )}
               </div>
 
               <button

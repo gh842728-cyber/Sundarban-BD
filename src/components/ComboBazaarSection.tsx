@@ -1,15 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Package, ShoppingCart, Sparkles, ArrowRight, Check } from 'lucide-react';
+import { Package, ShoppingCart, Sparkles, ArrowRight, Check, Truck, Zap, Clock } from 'lucide-react';
 import { Offer, Product } from '../types';
 import { useStore } from '../context/StoreContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useActiveStoreTheme } from '../utils/storeTheme';
+import { buildComboProduct, getComboBreakdown } from '../utils/comboUtils';
 
 interface ComboBazaarSectionProps {
   onOpenOfferPage: (offerId?: string) => void;
+  onDirectOrder?: (product: Product, quantity?: number) => void;
 }
 
-export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOfferPage }) => {
+export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({
+  onOpenOfferPage,
+  onDirectOrder,
+}) => {
   const { offers, products, settings, addToCart } = useStore();
   const { t } = useLanguage();
   const storeTheme = useActiveStoreTheme();
@@ -18,48 +23,36 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
   const activeCombos = useMemo(
     () =>
       (offers || [])
-        .filter((o) => o && o.active)
+        .filter((o) => {
+          if (!o || !o.active) return false;
+          const bd = getComboBreakdown(o, products);
+          return !bd.isExpired;
+        })
         .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0)),
-    [offers]
+    [offers, products]
   );
-
-  const productsMap = useMemo(() => {
-    const map = new Map<string, Product>();
-    for (const p of products) {
-      if (p.status !== 'draft' && !p.isHidden) {
-        map.set(p.id, p);
-      }
-    }
-    return map;
-  }, [products]);
 
   // Stay cleanly hidden when admin hasn't activated any combo/offer
   if (activeCombos.length === 0) return null;
 
-  const getComboProducts = (offer: Offer): Product[] => {
-    if (!Array.isArray(offer.productIds)) return [];
-    return offer.productIds
-      .map((id) => productsMap.get(id))
-      .filter((p): p is Product => Boolean(p));
+  const currency = settings.currencySymbol || '৳';
+
+  const handleAddComboToCart = (offer: Offer) => {
+    const bundleProd = buildComboProduct(offer, products);
+    addToCart(bundleProd, 1);
+    setAddedOfferId(offer.id);
+    setTimeout(() => setAddedOfferId(null), 2200);
   };
 
-  const handleAddComboToCart = (offer: Offer, linkedProducts: Product[]) => {
-    let added = 0;
-    for (const prod of linkedProducts) {
-      if (Number(prod.stockQuantity) > 0) {
-        addToCart(prod, 1);
-        added += 1;
-      }
-    }
-    if (added > 0) {
-      setAddedOfferId(offer.id);
-      setTimeout(() => setAddedOfferId(null), 2200);
+  const handleDirectOrderCombo = (offer: Offer) => {
+    const bundleProd = buildComboProduct(offer, products);
+    if (onDirectOrder) {
+      onDirectOrder(bundleProd, 1);
     } else {
+      addToCart(bundleProd, 1);
       onOpenOfferPage(offer.id);
     }
   };
-
-  const currency = settings.currencySymbol || '৳';
 
   return (
     <section className="px-3 sm:px-6 my-4" id="combo-bazaar-section">
@@ -77,8 +70,8 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
               </h3>
               <p className="text-[10.5px] sm:text-xs text-gray-600 truncate">
                 {t(
-                  'একসাথে সাজানো সাশ্রয়ী বাজার — ১-ক্লিকেই সব কার্টে নিন',
-                  'Curated value bundles — add everything to cart in 1 tap'
+                  'একসাথে সাজানো সাশ্রয়ী কম্বো — ১ ক্লিকেই পুরো প্যাক একসাথে অর্ডার করুন',
+                  'Curated value bundles — order the full pack together in 1 tap'
                 )}
               </p>
             </div>
@@ -94,7 +87,7 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
           </button>
         </div>
 
-        {/* Clean Responsive Grid / Horizontal Scroll on Mobile */}
+        {/* Responsive Grid / Horizontal Scroll on Mobile */}
         <div
           className={`flex gap-3 overflow-x-auto pb-1 snap-x snap-mandatory sm:grid sm:overflow-visible ${
             activeCombos.length === 1
@@ -105,41 +98,24 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
           }`}
         >
           {activeCombos.map((offer) => {
-            const linked = getComboProducts(offer);
-            const sumRegular = linked.reduce(
-              (acc, p) => acc + (Number(p.regularPrice || p.salePrice) || 0),
-              0
-            );
-            const displayOfferPrice =
-              offer.offerPrice !== undefined && offer.offerPrice > 0
-                ? offer.offerPrice
-                : linked.reduce((acc, p) => acc + (Number(p.salePrice) || 0), 0);
-            const displayRegularPrice =
-              offer.regularPrice !== undefined && offer.regularPrice > displayOfferPrice
-                ? offer.regularPrice
-                : sumRegular > displayOfferPrice
-                ? sumRegular
-                : 0;
-            const savedAmount =
-              displayRegularPrice > displayOfferPrice ? displayRegularPrice - displayOfferPrice : 0;
-            const discountPct =
-              offer.discountPercent ||
-              (savedAmount > 0 && displayRegularPrice > 0
-                ? Math.round((savedAmount / displayRegularPrice) * 100)
-                : 0);
+            const bd = getComboBreakdown(offer, products);
             const justAdded = addedOfferId === offer.id;
+            const coverImg = offer.imageUrl || bd.items[0]?.imageUrl || '';
 
             return (
               <div
                 key={offer.id}
-                className="min-w-[82vw] max-w-[360px] sm:min-w-0 sm:max-w-none snap-start bg-white rounded-2xl border border-gray-200 hover:border-emerald-300 shadow-2xs overflow-hidden flex flex-col transition-all"
+                className="min-w-[84vw] max-w-[380px] sm:min-w-0 sm:max-w-none snap-start bg-white rounded-2xl border border-gray-200 hover:border-emerald-300 shadow-2xs overflow-hidden flex flex-col transition-all"
               >
                 {/* Top visual row */}
-                <div className="flex items-start gap-3 p-3.5 pb-2.5">
-                  <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-amber-50 border border-amber-200 overflow-hidden shrink-0 flex items-center justify-center relative">
-                    {offer.imageUrl ? (
+                <div
+                  onClick={() => onOpenOfferPage(offer.id)}
+                  className="flex items-start gap-3 p-3.5 pb-2.5 cursor-pointer"
+                >
+                  <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-xl bg-amber-50 border border-amber-200 overflow-hidden shrink-0 flex items-center justify-center relative">
+                    {coverImg ? (
                       <img
-                        src={offer.imageUrl}
+                        src={coverImg}
                         alt={offer.title}
                         className="w-full h-full object-cover"
                         loading="lazy"
@@ -147,19 +123,33 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
                     ) : (
                       <Package className="w-7 h-7 text-amber-600" />
                     )}
-                    {discountPct > 0 && (
+                    {bd.discountPercent > 0 && (
                       <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9px] font-black shadow">
-                        -{discountPct}%
+                        -{bd.discountPercent}%
                       </span>
                     )}
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1">
-                    {offer.badgeText && (
-                      <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-black text-[10px]">
-                        {offer.badgeText}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {offer.badgeText && (
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-black text-[10px]">
+                          {offer.badgeText}
+                        </span>
+                      )}
+                      {bd.freeDelivery && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-teal-100 text-teal-900 font-black text-[10px]">
+                          <Truck className="w-2.5 h-2.5" />
+                          <span>{t('ফ্রি ডেলিভারি', 'Free Delivery')}</span>
+                        </span>
+                      )}
+                      {bd.daysLeft !== null && bd.daysLeft > 0 && bd.daysLeft <= 14 && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold text-[10px]">
+                          <Clock className="w-2.5 h-2.5" />
+                          <span>{bd.daysLeft} দিন বাকি</span>
+                        </span>
+                      )}
+                    </div>
                     <h4 className="font-black text-gray-900 text-sm leading-snug line-clamp-1">
                       {offer.title}
                     </h4>
@@ -171,84 +161,104 @@ export const ComboBazaarSection: React.FC<ComboBazaarSectionProps> = ({ onOpenOf
                   </div>
                 </div>
 
-                {/* Included Items List (Super clear & easy to scan) */}
-                {linked.length > 0 && (
+                {/* Included Items List (Both Store Products & Custom Items with Separate Photos!) */}
+                {bd.items.length > 0 && (
                   <div className="px-3.5 pb-2.5 space-y-1.5">
                     <p className="text-[10.5px] font-bold text-emerald-900">
-                      {t(`এই প্যাকে যা থাকছে (${linked.length}টি পণ্য):`, `Includes (${linked.length} items):`)}
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {linked.slice(0, 4).map((p) => (
-                        <span
-                          key={p.id}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50/80 border border-emerald-200/70 text-[10.5px] font-semibold text-emerald-950 max-w-full"
-                        >
-                          <span className="truncate max-w-[130px]">{p.nameBn}</span>
-                          <span className="text-emerald-700 font-bold shrink-0">
-                            {currency}{p.salePrice}
-                          </span>
-                        </span>
-                      ))}
-                      {linked.length > 4 && (
-                        <span className="px-2 py-0.5 rounded-lg bg-gray-100 text-gray-700 text-[10px] font-bold">
-                          +{linked.length - 4}টি আরও
-                        </span>
+                      {t(
+                        `এই কম্বো প্যাকে যা থাকছে (${bd.itemCount}টি আইটেম):`,
+                        `Inside this pack (${bd.itemCount} items):`
                       )}
+                    </p>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {bd.items.slice(0, 4).map((item) => (
+                        <div
+                          key={item.key}
+                          className="flex items-center gap-1.5 p-1 rounded-lg bg-emerald-50/70 border border-emerald-200/70 min-w-0"
+                        >
+                          <img
+                            src={item.imageUrl}
+                            alt={item.name}
+                            className="w-7 h-7 rounded-md object-cover border border-white shrink-0"
+                            loading="lazy"
+                          />
+                          <div className="min-w-0 flex-1 text-[10px] leading-tight">
+                            <p className="font-bold text-emerald-950 truncate">{item.name}</p>
+                            <p className="text-emerald-700 font-semibold truncate">
+                              ×{item.quantity} {item.isCustom && item.unitLabel ? `(${item.unitLabel})` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
                     </div>
+                    {bd.items.length > 4 && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenOfferPage(offer.id)}
+                        className="text-[10.5px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        + আরও {bd.items.length - 4}টি পণ্য দেখুন →
+                      </button>
+                    )}
                   </div>
                 )}
 
-                {/* Bottom Price & Action Bar */}
+                {/* Bottom Price & Direct Combo Order Bar */}
                 <div className="mt-auto px-3.5 py-2.5 bg-gray-50/80 border-t border-gray-100 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-baseline gap-1.5">
                       <span className="text-base font-black text-emerald-900 tabular-nums">
-                        {currency}{displayOfferPrice}
+                        {currency}{bd.packPrice}
                       </span>
-                      {displayRegularPrice > 0 && (
+                      {bd.compareAtPrice > bd.packPrice && (
                         <span className="text-[11px] text-gray-400 line-through tabular-nums">
-                          {currency}{displayRegularPrice}
+                          {currency}{bd.compareAtPrice}
                         </span>
                       )}
                     </div>
-                    {savedAmount > 0 && (
+                    {bd.savedAmount > 0 ? (
                       <p className="text-[10px] font-bold text-rose-600">
-                        সাশ্রয় {currency}{savedAmount}
+                        সাশ্রয় {currency}{bd.savedAmount}
                       </p>
-                    )}
+                    ) : bd.freeDelivery ? (
+                      <p className="text-[10px] font-bold text-teal-700">
+                        ডেলিভারি সম্পূর্ণ ফ্রি!
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => onOpenOfferPage(offer.id)}
-                      className="px-2.5 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-800 border border-gray-200 text-[11px] font-bold cursor-pointer"
+                      disabled={bd.hasOutOfStock}
+                      onClick={() => handleAddComboToCart(offer)}
+                      className={`px-2.5 py-2 rounded-xl text-[11px] font-black border flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40 ${
+                        justAdded
+                          ? 'bg-emerald-600 text-white border-emerald-700'
+                          : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                      }`}
                     >
-                      {t('বিস্তারিত', 'View')}
+                      {justAdded ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{t('যোগ হয়েছে', 'Added')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          <span>{t('কার্টে নিন', 'Cart')}</span>
+                        </>
+                      )}
                     </button>
-                    {linked.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddComboToCart(offer, linked)}
-                        className={`px-3 py-2 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors shadow-2xs ${
-                          justAdded
-                            ? 'bg-emerald-600 text-white'
-                            : `bg-gradient-to-r ${storeTheme.config.gradient} text-white hover:opacity-95`
-                        }`}
-                      >
-                        {justAdded ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" />
-                            <span>{t('যোগ হয়েছে', 'Added')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <ShoppingCart className="w-3.5 h-3.5 text-amber-300" />
-                            <span>{t('কার্টে নিন', 'Add Pack')}</span>
-                          </>
-                        )}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={bd.hasOutOfStock}
+                      onClick={() => handleDirectOrderCombo(offer)}
+                      className={`px-3 py-2 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer transition-opacity shadow-2xs disabled:opacity-40 bg-gradient-to-r ${storeTheme.config.gradient} text-white hover:opacity-95`}
+                    >
+                      <Zap className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{bd.hasOutOfStock ? 'স্টক শেষ' : t('অর্ডার করুন', 'Order')}</span>
+                    </button>
                   </div>
                 </div>
               </div>

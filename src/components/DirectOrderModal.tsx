@@ -15,6 +15,7 @@ import {
 import { Product, Order, OrderItem } from '../types';
 import { useStore } from '../context/StoreContext';
 import { normalizeBanglaDigits } from '../utils/phoneUtils';
+import { getFreeDeliveryStatus } from '../utils/comboUtils';
 
 interface DirectOrderModalProps {
   isOpen: boolean;
@@ -146,9 +147,20 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
 
   const itemTotal = itemsToOrder.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
-  // Exact Union Delivery Info per user chart
+  // Exact Union Delivery Info per user chart + Combo/Global Free Delivery
   const currentUnion = getUnionDeliveryInfo(union);
-  const isFreeDelivery = itemTotal >= (settings.deliveryCharges?.freeDeliveryMin || 1500);
+  const hasFreeDeliveryItem = directProduct
+    ? Boolean(directProduct.freeDelivery)
+    : cart.some((ci) => Boolean(ci.product.freeDelivery));
+  const freeStatus = getFreeDeliveryStatus(itemTotal, hasFreeDeliveryItem, settings);
+  const isFreeDelivery = freeStatus.isFree;
+
+  const comboSummaryNote = directProduct?.comboSummary
+    ? `[কম্বো বিবরণ: ${directProduct.comboSummary}]`
+    : cart
+        .filter((ci) => ci.product.isComboBundle && ci.product.comboSummary)
+        .map((ci) => `[${ci.product.nameBn} ×${ci.quantity}: ${ci.product.comboSummary}]`)
+        .join(' ');
 
   let deliveryCharge = 0;
   let deliveryChargeType: 'fixed' | 'negotiable' = 'fixed';
@@ -318,7 +330,19 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
     try {
       submitLockRef.current = true;
       setIsSubmitting(true);
-      const finalNotes = (currentUnion.type === 'negotiable' ? '[ডেলিভারি চার্জ: আলোচনা সাপেক্ষে] ' : '') + notes.trim();
+      const finalNotes = [
+        isFreeDelivery
+          ? freeStatus.reason === 'combo'
+            ? '[🚚 ফ্রি ডেলিভারি কম্বো প্যাক]'
+            : `[🚚 ফ্রি ডেলিভারি (৳${freeStatus.threshold}+ অর্ডার)]`
+          : currentUnion.type === 'negotiable'
+          ? '[ডেলিভারি চার্জ: আলোচনা সাপেক্ষে]'
+          : '',
+        comboSummaryNote,
+        notes.trim(),
+      ]
+        .filter(Boolean)
+        .join(' ');
       const newOrder = await submitOrder({
         customerName: customerName.trim(),
         mobileNumber: cleanPhone.startsWith('0') ? cleanPhone : '0' + cleanPhone,
@@ -956,10 +980,28 @@ export const DirectOrderModal: React.FC<DirectOrderModalProps> = ({
             )}
             <div className="flex justify-between text-gray-700">
               <span>ডেলিভারি চার্জ ({union}):</span>
-              <span className={`font-bold ${currentUnion.type === 'negotiable' && !isFreeDelivery ? 'text-amber-800' : 'text-gray-900'}`}>
+              <span
+                className={`font-bold ${
+                  isFreeDelivery
+                    ? 'text-emerald-700'
+                    : currentUnion.type === 'negotiable'
+                    ? 'text-amber-800'
+                    : 'text-gray-900'
+                }`}
+              >
                 {deliveryDisplayLabel}
               </span>
             </div>
+            {isFreeDelivery && (
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 rounded-lg px-2.5 py-1.5">
+                <Truck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <span>
+                  {freeStatus.reason === 'combo'
+                    ? 'ফ্রি ডেলিভারি কম্বো প্যাকে ডেলিভারি চার্জ সম্পূর্ণ মওকুফ!'
+                    : `৳${freeStatus.threshold}+ অর্ডারে ডেলিভারি চার্জ সম্পূর্ণ ফ্রি!`}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between items-center text-base sm:text-lg font-black text-emerald-950 pt-2 border-t border-emerald-200">
               <span>সর্বমোট প্রদেয় মূল্য:</span>
               <span className="text-right">
